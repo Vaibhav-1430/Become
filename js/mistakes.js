@@ -466,7 +466,7 @@ const MistakeBank = {
             document.body.appendChild(modal);
         }
 
-        const subjects = ['DSA', 'Development', 'Core CS', 'College', 'Other'];
+        const subjects = ['DSA', 'Core Java', 'AI & ML', 'GATE', 'Development', 'Core CS', 'College', 'Other'];
         const types = [
             'Conceptual mistake', 'Logic mistake', 'Syntax mistake',
             'Calculation mistake', 'Misread question', 'Time pressure',

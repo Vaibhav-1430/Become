@@ -61,6 +61,8 @@ const APP_CONFIG = {
     // Task categories
     CATEGORIES: {
         DSA: 'DSA',
+        JAVA: 'JAVA',
+        AIML: 'AIML',
         COLLEGE: 'COLLEGE',
         REST: 'REST',
         GYM: 'GYM',
@@ -75,27 +77,30 @@ const APP_CONFIG = {
 
     // Weekday routine
     WEEKDAY_BLOCKS: [
-        { id: 'dsa_morning', category: 'DSA', label: '🧠 DSA Study Block', start: '06:45', end: '08:15', isStudy: true },
+        { id: 'dsa_morning', category: 'DSA', label: '🧠 DSA (C++) Study Block', start: '06:45', end: '08:15', isStudy: true },
         { id: 'college', category: 'COLLEGE', label: '🏫 College', start: '09:00', end: '16:00', isStudy: false },
         { id: 'rest', category: 'REST', label: '😴 Rest', start: '16:00', end: '17:00', isStudy: false },
         { id: 'gym', category: 'GYM', label: '💪 Gym', start: '17:00', end: '18:15', isStudy: false },
         { id: 'hostel', category: 'HOSTEL', label: '🏠 Hostel / Post-workout Soya Chunks & Oats', start: '18:40', end: '19:30', isStudy: false },
         { id: 'personal', category: 'PERSONAL', label: '❤️ Personal / GF Time', start: '19:30', end: '21:00', isStudy: false },
+        { id: 'java_evening', category: 'JAVA', label: '☕ Core Java Mastery (Placement Prep)', start: '21:00', end: '22:00', isStudy: true },
         { id: 'creatine', category: 'CREATINE', label: '💊 Take Creatine (5g)', start: '22:00', end: '22:15', isStudy: false },
-        { id: 'dev_night', category: 'DEV', label: '💻 Full-Stack Dev & Projects Block', start: '23:00', end: '01:30', isStudy: true }
+        { id: 'gate_night', category: 'GATE', label: '🎓 GATE Core CS (Placement Overlap First)', start: '22:15', end: '23:15', isStudy: true },
+        { id: 'aiml_dev_night', category: 'AIML', label: '🧬 AI & ML / React + FastAPI Build Block', start: '23:15', end: '01:00', isStudy: true }
     ],
 
     // Weekend routine (No 06:45 AM DSA block, flexible study later)
     WEEKEND_BLOCKS: [
         { id: 'college', category: 'COLLEGE', label: '🏫 Flexible Study / College Work', start: '09:00', end: '14:00', isStudy: false },
-        { id: 'dev_weekend', category: 'DEV', label: '💻 Full-Stack Dev / Core CS Hands-on', start: '14:00', end: '15:30', isStudy: true },
+        { id: 'aiml_weekend', category: 'AIML', label: '🧬 AI & ML / React + FastAPI Hands-On', start: '14:00', end: '15:30', isStudy: true },
         { id: 'rest', category: 'REST', label: '😴 Rest', start: '16:00', end: '17:00', isStudy: false },
         { id: 'gym', category: 'GYM', label: '💪 Gym', start: '17:00', end: '18:15', isStudy: false },
         { id: 'hostel', category: 'HOSTEL', label: '🏠 Hostel / Post-workout Soya Chunks & Oats', start: '18:40', end: '19:30', isStudy: false },
         { id: 'personal', category: 'PERSONAL', label: '❤️ Personal / GF Time', start: '19:30', end: '21:00', isStudy: false },
-        { id: 'dsa_weekend', category: 'DSA', label: '🧠 DSA Study Block (Weekend Slot)', start: '21:00', end: '22:30', isStudy: true },
+        { id: 'dsa_weekend', category: 'DSA', label: '🧠 DSA (C++ → Java) Block', start: '21:00', end: '22:15', isStudy: true },
         { id: 'creatine', category: 'CREATINE', label: '💊 Take Creatine (5g)', start: '22:00', end: '22:15', isStudy: false },
-        { id: 'dev_night', category: 'DEV', label: '💻 Full-Stack Dev & Projects Block', start: '23:00', end: '01:30', isStudy: true }
+        { id: 'java_weekend', category: 'JAVA', label: '☕ Core Java & Dry-Run Practice', start: '22:15', end: '23:15', isStudy: true },
+        { id: 'gate_night', category: 'GATE', label: '🎓 GATE Core CS (Placement Overlap First)', start: '23:15', end: '00:30', isStudy: true }
     ],
 
     // College recovery slots for rescheduling (09:00 - 16:00)
@@ -108,14 +113,16 @@ const APP_CONFIG = {
 
     // Placement topics
     PLACEMENT_TOPICS: [
-        { id: 'dsa', name: 'DSA', icon: '🧠', description: 'Data Structures & Algorithms (Striver A2Z)' },
+        { id: 'dsa', name: 'DSA', icon: '🧠', description: 'Data Structures & Algorithms (Striver A2Z · C++ → Java)' },
+        { id: 'java', name: 'Core Java', icon: '☕', description: 'JVM, OOP, Collections, Streams, Concurrency & Dry-Run MCQs' },
+        { id: 'aiml', name: 'AI & ML / Agentic AI', icon: '🧬', description: '18-Step Deep AI/ML Track → RAG, LangGraph & AURA' },
         { id: 'oop', name: 'OOP', icon: '🔷', description: 'Object-Oriented Programming (C++/Java)' },
         { id: 'dbms', name: 'DBMS', icon: '🗄️', description: 'Database Management & Normalization' },
         { id: 'os', name: 'OS', icon: '💻', description: 'Operating Systems & Concurrency' },
         { id: 'cn', name: 'CN', icon: '🌐', description: 'Computer Networks & Protocols' },
         { id: 'sql', name: 'SQL', icon: '📊', description: 'SQL Queries, Joins & Indexing' },
         { id: 'sysdesign', name: 'System Design', icon: '🏗️', description: 'Scalable Systems, Architecture & Distributed Design' },
-        { id: 'projects', name: 'Projects', icon: '🚀', description: 'Full Stack & Distributed Projects' },
+        { id: 'projects', name: 'Projects', icon: '🚀', description: 'React + FastAPI + AI Portfolio Projects' },
         { id: 'aptitude', name: 'Aptitude', icon: '🧮', description: 'Quantitative & Logical Reasoning' },
         { id: 'resume', name: 'Resume', icon: '📄', description: 'ATS Resume Review & Polish' },
         { id: 'interview', name: 'Interview Prep', icon: '🎤', description: 'HR & Tech Behavioral Rounds' },

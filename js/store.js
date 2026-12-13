@@ -25,14 +25,23 @@ class StorageManager {
             },
             settings: {
                 dsaDailyTarget: 3,
+                dsaFocusStep: 7,
                 morningDsaEnabled: true,
                 autoCarryForward: true,
                 notificationsEnabled: false,
                 notifyDsa: true,
                 notifyDev: true,
                 notifyAiPlan: true,
-                notifyCreatine: true
+                notifyCreatine: true,
+                youtubeApiKey: ''
             },
+            aiml: {
+                modules: {}
+            },
+            java: {
+                modules: {}
+            },
+            playlists: {},
             aiProfile: {
                 preferredStudyWindows: ['06:45-08:15', '23:00-01:30'],
                 averageSessionDuration: 0,
@@ -223,6 +232,20 @@ class StorageManager {
                         weightLogs: Array.isArray(parsed.nutrition?.weightLogs) ? parsed.nutrition.weightLogs : [],
                         waistLogs: Array.isArray(parsed.nutrition?.waistLogs) ? parsed.nutrition.waistLogs : [],
                         customFoods: { ...(this.memoryState.nutrition?.customFoods || {}), ...(parsed.nutrition?.customFoods || {}) }
+                    },
+                    aiml: {
+                        ...(this.memoryState.aiml || { modules: {} }),
+                        ...(parsed.aiml || {}),
+                        modules: { ...(this.memoryState.aiml?.modules || {}), ...(parsed.aiml?.modules || {}) }
+                    },
+                    java: {
+                        ...(this.memoryState.java || { modules: {} }),
+                        ...(parsed.java || {}),
+                        modules: { ...(this.memoryState.java?.modules || {}), ...(parsed.java?.modules || {}) }
+                    },
+                    playlists: {
+                        ...(this.memoryState.playlists || {}),
+                        ...(parsed.playlists || {})
                     }
                 };
             }
@@ -815,14 +838,23 @@ class StorageManager {
             },
             settings: {
                 dsaDailyTarget: 3,
+                dsaFocusStep: 7,
                 morningDsaEnabled: true,
                 autoCarryForward: true,
                 notificationsEnabled: false,
                 notifyDsa: true,
                 notifyDev: true,
                 notifyAiPlan: true,
-                notifyCreatine: true
+                notifyCreatine: true,
+                youtubeApiKey: ''
             },
+            aiml: {
+                modules: {}
+            },
+            java: {
+                modules: {}
+            },
+            playlists: {},
             placementHub: {
                 roadmaps: {},
                 resources: {},
@@ -3579,14 +3611,23 @@ class StorageManager {
             placement: { achieved: false, placedDate: null, company: '', role: '', packageVal: '', note: '' },
             settings: {
                 dsaDailyTarget: 3,
+                dsaFocusStep: 7,
                 morningDsaEnabled: true,
                 autoCarryForward: true,
                 notificationsEnabled: false,
                 notifyDsa: true,
                 notifyDev: true,
                 notifyAiPlan: true,
-                notifyCreatine: true
+                notifyCreatine: true,
+                youtubeApiKey: ''
             },
+            aiml: {
+                modules: {}
+            },
+            java: {
+                modules: {}
+            },
+            playlists: {},
             aiProfile: {
                 preferredStudyWindows: ['06:45-08:15', '23:00-01:30'],
                 averageSessionDuration: 0,
@@ -4383,6 +4424,57 @@ class StorageManager {
             current7dAvg: profile.currentWeightKg,
             recommendations: ['Maintain your current plan. Consistency drives fat loss.']
         };
+    }
+
+    // =========================================================================
+    // AI & ML -> AURA, Core Java Mastery & Universal YouTube Playlists
+    // =========================================================================
+    getAiMlState() {
+        if (!this.memoryState.aiml || typeof this.memoryState.aiml !== 'object') {
+            this.memoryState.aiml = { modules: {} };
+        }
+        if (!this.memoryState.aiml.modules) this.memoryState.aiml.modules = {};
+        return this.memoryState.aiml;
+    }
+
+    setAiMlState(next) {
+        this.memoryState.aiml = next || { modules: {} };
+        this.persist();
+    }
+
+    getJavaState() {
+        if (!this.memoryState.java || typeof this.memoryState.java !== 'object') {
+            this.memoryState.java = { modules: {} };
+        }
+        if (!this.memoryState.java.modules) this.memoryState.java.modules = {};
+        return this.memoryState.java;
+    }
+
+    setJavaState(next) {
+        this.memoryState.java = next || { modules: {} };
+        this.persist();
+    }
+
+    getPlaylistsForSubject(subjectKey) {
+        if (!this.memoryState.playlists || typeof this.memoryState.playlists !== 'object') {
+            this.memoryState.playlists = {};
+        }
+        if (!this.memoryState.playlists[subjectKey]) {
+            this.memoryState.playlists[subjectKey] = { linked: [], dismissedDefaults: [] };
+        }
+        return this.memoryState.playlists[subjectKey];
+    }
+
+    setPlaylistsForSubject(subjectKey, data) {
+        if (!this.memoryState.playlists || typeof this.memoryState.playlists !== 'object') {
+            this.memoryState.playlists = {};
+        }
+        this.memoryState.playlists[subjectKey] = data || { linked: [], dismissedDefaults: [] };
+        this.persist();
+    }
+
+    getAllPlaylists() {
+        return this.memoryState.playlists || {};
     }
 }
 

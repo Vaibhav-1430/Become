@@ -65,12 +65,19 @@ class AIStudyEngine {
             context.module = 'Striver A2Z DSA';
             context.dsaSolved = `${stats.solved} of ${stats.total}`;
             context.currentTopic = 'Data Structures & Algorithms';
+        } else if (currentView === 'aiml') {
+            context.module = 'AI & ML → AURA (18-Step Roadmap)';
+            const modId = (typeof AiMlEngine !== 'undefined' && AiMlEngine.currentModuleId) || '01';
+            context.currentTopic = `AI & ML Module ${modId} (Python, Math, ML, DL, PyTorch, RAG, LangGraph, AURA)`;
+        } else if (currentView === 'java') {
+            context.module = 'Core Java Mastery (Zero to Placement)';
+            context.currentTopic = 'Core Java (JVM, OOP, Collections, Streams, Concurrency) for Josh Technology Group & Three Meadows';
         } else if (currentView === 'development') {
             const devState = (Store.getState && Store.getState().development) || {};
-            const tech = devState.activeTech || 'javascript';
-            context.module = 'Full-Stack Development';
+            const tech = devState.activeTech || 'react';
+            context.module = 'Web & AI Backend (React + FastAPI)';
             context.activeTech = String(tech).toUpperCase();
-            context.currentTopic = `Full-Stack Track: ${tech}`;
+            context.currentTopic = `React + FastAPI Track: ${tech}`;
         } else if (currentView === 'gate') {
             context.module = 'GATE 2027 Study Planner';
             if (typeof GatePlannerEngine !== 'undefined') {
@@ -83,7 +90,7 @@ class AIStudyEngine {
             context.currentTopic = 'Core CS, System Design & Aptitude';
         } else {
             context.module = 'Adaptive AI Engine';
-            context.currentTopic = 'Striver DSA & Full-Stack Development';
+            context.currentTopic = 'DSA (C++→Java), Core Java Placement Prep, 18-Step AI/ML (→ AURA), React + FastAPI, and GATE 2027';
         }
 
         // GATE context
@@ -262,9 +269,11 @@ class AIStudyEngine {
                 totalDaysTracked: recentDays.length
             },
             currentGoals: [
-                'Striver A2Z DSA Sheet Mastery',
-                'Full-Stack Production Projects',
-                'Top Tier PBC / FAANG Placement'
+                'DSA (C++ → Java) — Striver A2Z',
+                'Core Java Placement Prep (Josh Technology Group & Three Meadows)',
+                '18-Step AI/ML Engineering (→ AURA)',
+                'React + FastAPI Portfolio & Production AI',
+                'GATE 2027 (Placement-Overlap Core CS First)'
             ]
         };
 

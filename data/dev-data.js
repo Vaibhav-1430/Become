@@ -3077,6 +3077,226 @@ const DEV_INTERVIEW_QUESTIONS = [
   }
 ];
 
+// =========================================================================
+// FORGE 2026-2027 LEAN STACK REFACTOR (1 Frontend: React + 1 Backend: FastAPI)
+// =========================================================================
+(function applyLeanStackRefactor() {
+    const REMOVED_TECH_IDS = new Set(['typescript', 'nextjs', 'nodejs', 'redis']);
+
+    // 1. Filter removed technologies out of DEV_TECHNOLOGIES
+    for (let i = DEV_TECHNOLOGIES.length - 1; i >= 0; i--) {
+        if (REMOVED_TECH_IDS.has(DEV_TECHNOLOGIES[i].id)) {
+            DEV_TECHNOLOGIES.splice(i, 1);
+        }
+    }
+
+    // 2. Delete removed playlists
+    ['typescript', 'nextjs', 'nodejs', 'redis'].forEach(k => {
+        if (DEV_PLAYLISTS[k]) delete DEV_PLAYLISTS[k];
+    });
+
+    // 3. Enrich CSS card with Tailwind CSS basics
+    const cssTech = DEV_TECHNOLOGIES.find(t => t.id === 'css');
+    if (cssTech) {
+        cssTech.name = 'CSS & Tailwind CSS';
+        cssTech.description = (cssTech.description || 'Modern CSS3 styling, Flexbox, Grid & responsive layouts.') + ' Includes Tailwind CSS utility-first basics for rapid React UI development.';
+        if (Array.isArray(cssTech.topics) && !cssTech.topics.some(tp => /tailwind/i.test(tp.name || ''))) {
+            cssTech.topics.push({
+                id: 'css_tailwind_basics',
+                name: 'Tailwind CSS Basics (Utility-First Styling)',
+                category: 'Tailwind CSS',
+                difficulty: 'Easy',
+                description: 'Responsive prefixes (sm/md/lg), Flexbox/Grid utilities, dark mode, spacing/typography tokens, and reusable component styling in React.'
+            });
+        }
+    }
+
+    // 4. Add Python Backend with FastAPI
+    DEV_PLAYLISTS.fastapi = [
+        {
+            id: 'fastapi_vid_1',
+            position: 1,
+            title: 'FastAPI Full Crash Course with GenAI & LangChain (2026)',
+            url: 'https://www.youtube.com/watch?v=GSaBMF7UoFA',
+            channel: 'YouTube',
+            duration: 'Crash Course',
+            difficulty: 'Medium'
+        }
+    ];
+
+    const fastapiCard = {
+        id: 'fastapi',
+        name: 'Python Backend with FastAPI',
+        icon: '⚡',
+        stage: 'STAGE 3',
+        sourcePlaylist: 'fastapi',
+        playlistUrl: 'https://www.youtube.com/watch?v=GSaBMF7UoFA',
+        description: 'Modern async Python backend APIs with Pydantic validation, Dependency Injection, SQLAlchemy/PostgreSQL, JWT Auth, and SSE streaming for AI apps.',
+        topics: [
+            { id: 'fastapi_pydantic', name: 'Pydantic Models & Request/Response Validation', category: 'FastAPI Core', difficulty: 'Easy' },
+            { id: 'fastapi_async', name: 'Async Endpoints & Concurrent I/O', category: 'FastAPI Core', difficulty: 'Medium' },
+            { id: 'fastapi_di', name: 'Dependency Injection (Depends)', category: 'Architecture', difficulty: 'Medium' },
+            { id: 'fastapi_db', name: 'SQLAlchemy ORM & PostgreSQL Integration', category: 'Database', difficulty: 'Medium' },
+            { id: 'fastapi_auth', name: 'JWT Auth, OAuth2PasswordBearer & RBAC', category: 'Security', difficulty: 'Medium' },
+            { id: 'fastapi_sse', name: 'SSE Streaming Responses for AI / LLM Apps', category: 'Production AI', difficulty: 'Hard' }
+        ],
+        practicalTasks: [
+            { id: 'fastapi_task_1', title: 'Build a CRUD REST API with Pydantic v2 schemas & OpenAPI docs', desc: 'Design typed request/response models, validation rules, and clean REST endpoints.', difficulty: 'Easy' },
+            { id: 'fastapi_task_2', title: 'Connect FastAPI to PostgreSQL using SQLAlchemy & migrations', desc: 'Model relational tables, sessions, and Alembic migrations for persistent storage.', difficulty: 'Medium' },
+            { id: 'fastapi_task_3', title: 'Add JWT authentication & protected routes using Depends()', desc: 'Implement bcrypt password hashing, JWT issuance, and reusable auth dependencies.', difficulty: 'Medium' },
+            { id: 'fastapi_task_4', title: 'Stream LLM / AI token output over SSE (StreamingResponse)', desc: 'Expose an async SSE endpoint streaming tokens chunk-by-chunk to a React client.', difficulty: 'Hard' }
+        ],
+        sourceName: 'FastAPI Full Crash Course (2026)',
+        interviewRelevance: {
+            whyItMatters: 'FastAPI is the #1 Python framework for serving AI/ML models, RAG pipelines, and LangGraph agents in production.',
+            commonQuestions: [
+                'How does FastAPI achieve high performance compared to Flask?',
+                'Explain Pydantic validation and Dependency Injection (Depends).',
+                'When to use async def vs def in FastAPI endpoints?'
+            ]
+        }
+    };
+
+    const restIdx = DEV_TECHNOLOGIES.findIndex(t => t.id === 'rest_apis');
+    if (restIdx >= 0) {
+        DEV_TECHNOLOGIES.splice(restIdx, 0, fastapiCard);
+    } else {
+        DEV_TECHNOLOGIES.push(fastapiCard);
+    }
+
+    // 5. Filter removed technologies out of interview questions & add FastAPI questions
+    for (let i = DEV_INTERVIEW_QUESTIONS.length - 1; i >= 0; i--) {
+        if (REMOVED_TECH_IDS.has(DEV_INTERVIEW_QUESTIONS[i].techId)) {
+            DEV_INTERVIEW_QUESTIONS.splice(i, 1);
+        }
+    }
+    DEV_INTERVIEW_QUESTIONS.push(
+        {
+            id: 'iq_fastapi_1',
+            techId: 'fastapi',
+            tech: 'Python Backend with FastAPI',
+            difficulty: 'Easy',
+            question: 'Why is FastAPI preferred over Flask for modern AI and backend services?',
+            answer: 'FastAPI is built on ASGI (Starlette) for native async/await streaming, uses Pydantic for automatic runtime validation and serialization, and generates OpenAPI/Swagger docs automatically from Python type hints.'
+        },
+        {
+            id: 'iq_fastapi_2',
+            techId: 'fastapi',
+            tech: 'Python Backend with FastAPI',
+            difficulty: 'Medium',
+            question: 'When should you declare a FastAPI route with `def` vs `async def`?',
+            answer: 'Use `async def` when calling non-blocking async libraries (httpx, asyncpg, LLM streaming). Use plain `def` for blocking sync I/O (standard SQLAlchemy sync driver, heavy file ops) so FastAPI runs it in a threadpool without blocking the event loop.'
+        }
+    );
+
+    // 6. Update Roadmap Stages (Lean 1 Frontend + 1 Backend)
+    DEV_ROADMAP_STAGES.splice(
+        0,
+        DEV_ROADMAP_STAGES.length,
+        {
+            stage: 'STAGE 1',
+            title: 'WEB FOUNDATIONS',
+            subtitle: 'HTML Semantic Markup, Modern CSS & Tailwind Basics, JavaScript Core & Git/GitHub',
+            icon: '🌐',
+            technologies: ['html', 'css', 'javascript', 'git_github']
+        },
+        {
+            stage: 'STAGE 2',
+            title: 'FRONTEND MASTERY (REACT)',
+            subtitle: 'React (JavaScript) Component Architecture, Hooks, State & API Integration',
+            icon: '⚛️',
+            technologies: ['react']
+        },
+        {
+            stage: 'STAGE 3',
+            title: 'BACKEND & DATA (PYTHON + FASTAPI)',
+            subtitle: 'FastAPI, REST APIs, CRUD Operations, PostgreSQL & Authentication/Security',
+            icon: '⚡',
+            technologies: ['fastapi', 'rest_apis', 'crud', 'postgresql', 'authentication']
+        },
+        {
+            stage: 'STAGE 4',
+            title: 'PRODUCTION & DEVOPS',
+            subtitle: 'Docker Containerization, Multi-Stage Builds & Automated Deployment / CI/CD',
+            icon: '🐳',
+            technologies: ['docker', 'deployment']
+        },
+        {
+            stage: 'STAGE 5',
+            title: '4 FOCUSED PORTFOLIO PROJECTS',
+            subtitle: 'React + FastAPI + AI Portfolio Apps with Technical Interview Defense',
+            icon: '🚀',
+            technologies: ['projects']
+        }
+    );
+
+    // 7. Replace the 8 old projects with 4 focused React + FastAPI + AI projects
+    DEV_PROJECTS.splice(
+        0,
+        DEV_PROJECTS.length,
+        {
+            id: 'proj_focus_1',
+            tier: 'Project 1 — Frontend Foundation',
+            title: 'Responsive Portfolio & Developer Dashboard',
+            tagline: 'Modern HTML/CSS/Tailwind + React Component Architecture',
+            stack: ['HTML5', 'CSS3', 'Tailwind CSS', 'JavaScript (ES6+)', 'React'],
+            summary: 'A polished responsive developer portfolio and personal dashboard displaying projects, skills, GitHub stats, and interactive dark-theme UI components.',
+            features: [
+                'Responsive grid/flex layout across desktop, tablet & mobile',
+                'Reusable React card, modal, filter, and chart components',
+                'Theme tokens & accessible keyboard navigation',
+                'Deployed live with automated build preview'
+            ],
+            interviewDefense: 'Focus on component decomposition, prop/state flow, CSS/Tailwind responsive tradeoffs, and performance optimizations (lazy loading, avoiding unnecessary re-renders).'
+        },
+        {
+            id: 'proj_focus_2',
+            tier: 'Project 2 — Backend & Database',
+            title: 'Production REST API with Auth & PostgreSQL',
+            tagline: 'FastAPI + SQLAlchemy + JWT Authentication + Docker',
+            stack: ['Python', 'FastAPI', 'Pydantic', 'PostgreSQL', 'JWT Auth', 'Docker'],
+            summary: 'A production-structured REST API featuring user registration/login, role-based protected endpoints, relational schema with PostgreSQL, automated OpenAPI docs, and Docker Compose setup.',
+            features: [
+                'Pydantic v2 request/response validation & centralized error handling',
+                'JWT access tokens with bcrypt password hashing & Depends() guards',
+                'Normalized PostgreSQL schema with Alembic migrations',
+                'Containerized API + Postgres via docker-compose'
+            ],
+            interviewDefense: 'Defend REST status codes, password hashing vs encryption, SQL indexing for common queries, connection pooling, and multi-stage Dockerfile size reduction.'
+        },
+        {
+            id: 'proj_focus_3',
+            tier: 'Project 3 — Full-Stack AI (RAG)',
+            title: 'Full-Stack RAG Document & Knowledge Assistant',
+            tagline: 'React + FastAPI + Embeddings + Vector DB with Grounded Citations',
+            stack: ['React', 'Tailwind CSS', 'FastAPI', 'Vector DB (pgvector/Qdrant)', 'RAG', 'SSE Streaming'],
+            summary: 'Upload PDFs or notes, chunk and embed documents into a Vector DB, and chat with grounded answers, clickable source citations, and streaming responses.',
+            features: [
+                'Async document ingestion, recursive chunking & metadata tagging',
+                'Hybrid/vector retrieval with top-k source citations',
+                'Streaming SSE chat UI in React with abort/retry support',
+                'Evaluation script checking retrieval recall & faithfulness'
+            ],
+            interviewDefense: 'Explain chunk size/overlap tradeoffs, how you separate retrieval failures from generation failures, and why SSE fits unidirectional token streaming.'
+        },
+        {
+            id: 'proj_focus_4',
+            tier: 'Project 4 — Flagship Agentic AI',
+            title: 'Agentic AI Workflow App',
+            tagline: 'React + FastAPI + Tool-Calling Agent with Persistent Memory',
+            stack: ['React', 'FastAPI', 'LangGraph', 'PostgreSQL', 'Tool Calling', 'AI Memory'],
+            summary: 'An interactive full-stack agentic workflow studio where users trigger multi-step tool-calling agents with durable state, human-in-the-loop approvals, and persistent cross-session memory.',
+            features: [
+                'Stateful LangGraph agent graph with bounded tool-calling loops',
+                'Short-term compaction + long-term Postgres/vector memory',
+                'Live step trace viewer in React showing tool calls & results',
+                'Guardrails, timeouts, token cost tracking & Docker deployment'
+            ],
+            interviewDefense: 'Articulate why stateful orchestration beats raw agent loops, how memory conflicts are resolved, and how guardrails prevent runaway tool calls or prompt injection.'
+        }
+    );
+})();
+
 if (typeof window !== 'undefined') {
     window.DEV_PLAYLISTS = DEV_PLAYLISTS;
     window.DEV_TECHNOLOGIES = DEV_TECHNOLOGIES;

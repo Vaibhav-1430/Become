@@ -9082,6 +9082,78 @@ function validateGateCalendarCoverage(calendarItems, syllabusList) {
 }
 
 // Window & Module exports
+// =========================================================================
+// FORGE 2026-2027 GATE RE-ANCHOR: Start Monday, December 14, 2026
+// Placement-overlap Core CS subjects prioritized first!
+// =========================================================================
+(function reanchorGateSchedule() {
+    const START_ISO = '2026-12-14';
+    const PRIORITY_ORDER = ['dbms', 'os', 'cn', 'algo', 'pds', 'coa', 'dl', 'toc', 'cd', 'em', 'ga'];
+
+    const addDays = (iso, days) => {
+        const [y, m, d] = iso.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        dt.setUTCDate(dt.getUTCDate() + days);
+        return dt.toISOString().slice(0, 10);
+    };
+
+    const fmtRange = (startIso, endIso) => {
+        const opts = { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' };
+        const s = new Date(startIso + 'T00:00:00Z').toLocaleDateString('en-IN', opts);
+        const e = new Date(endIso + 'T00:00:00Z').toLocaleDateString('en-IN', opts);
+        return `${s} – ${e}`;
+    };
+
+    // Sort GATE_SYLLABUS into placement-overlap-first order
+    GATE_SYLLABUS.sort((a, b) => {
+        const ia = PRIORITY_ORDER.indexOf(a.id);
+        const ib = PRIORITY_ORDER.indexOf(b.id);
+        return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+
+    // Rebuild chronological daily calendar starting 2026-12-14 (1 topic per day + 14-day revision sprint)
+    const newPlan = [];
+    let dayOffset = 0;
+
+    GATE_SYLLABUS.forEach(subj => {
+        const subjStart = addDays(START_ISO, dayOffset);
+        (subj.topics || []).forEach(topic => {
+            const date = addDays(START_ISO, dayOffset);
+            newPlan.push({
+                id: `gate_day_${date}`,
+                date,
+                plannedDate: date,
+                originalDate: date,
+                subjectId: subj.id,
+                subjectName: subj.name,
+                subjectShortName: subj.shortName || subj.name,
+                topicId: topic.id,
+                topicName: topic.name,
+                importance: topic.importance || subj.importance || 'MEDIUM',
+                type: 'STUDY',
+                timeSlot: GATE_CONFIG.DAILY_TIME_SLOT || '10:30 PM – 12:00 AM',
+                status: GATE_CONFIG.STATUS.NOT_STARTED,
+                tasks: (topic.defaultChecklist || []).map((text, idx) => ({
+                    id: `task_${date}_${idx + 1}`,
+                    text,
+                    completed: false
+                })),
+                notes: ''
+            });
+            dayOffset++;
+        });
+        const subjEnd = addDays(START_ISO, Math.max(0, dayOffset - 1));
+        subj.plannedDateRange = fmtRange(subjStart, subjEnd);
+    });
+
+    GATE_DEDICATED_CALENDAR_DEFAULT.splice(0, GATE_DEDICATED_CALENDAR_DEFAULT.length, ...newPlan);
+    GATE_CONFIG.DATE_RANGE = {
+        start: START_ISO,
+        end: newPlan.length > 0 ? newPlan[newPlan.length - 1].date : START_ISO,
+        totalDays: newPlan.length
+    };
+})();
+
 const GATE_DATA_2027 = {
     config: GATE_CONFIG,
     subjects: GATE_SYLLABUS,

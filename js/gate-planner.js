@@ -175,8 +175,8 @@ const GatePlannerEngine = {
         const exactMatch = days.find(d => d.date === todayStr || d.plannedDate === todayStr);
         if (exactMatch) return exactMatch;
 
-        // 2. If before calendar start (before 2026-10-01), default to Day 1 (2026-10-01)
-        if (todayStr < '2026-10-01') {
+        // 2. If before calendar start (before 2026-12-14), default to Day 1 (2026-12-14)
+        if (todayStr < '2026-12-14') {
             return days[0];
         }
 
@@ -235,7 +235,7 @@ const GatePlannerEngine = {
         const topId = todayItem ? todayItem.topicId : 'algo_asymptotic_complexity';
 
         return {
-            date: todayItem ? todayItem.date : '2026-10-01',
+            date: todayItem ? todayItem.date : '2026-12-14',
             subjectId: subjId,
             subjectName: subjName,
             subject: { id: subjId, name: subjName },
@@ -309,7 +309,7 @@ const GatePlannerEngine = {
                         <button type="button" class="action-btn-ghost" onclick="GatePlannerEngine.validateAndReportCoverage()">
                             <span>🔍 Audit Coverage</span>
                         </button>
-                        <button type="button" class="btn-primary" onclick="GatePlannerEngine.openTopicDetailModal('${todayItem ? todayItem.date : '2026-10-01'}')">
+                        <button type="button" class="btn-primary" onclick="GatePlannerEngine.openTopicDetailModal('${todayItem ? todayItem.date : '2026-12-14'}')">
                             <span>⚡ Today's Topic Details</span>
                         </button>
                     </div>
@@ -741,7 +741,7 @@ const GatePlannerEngine = {
 
         if (!baseTopic) return;
 
-        const effectiveDate = planItem ? (planItem.plannedDate || planItem.date) : '2026-10-01';
+        const effectiveDate = planItem ? (planItem.plannedDate || planItem.date) : '2026-12-14';
         const tasks = (planItem && Array.isArray(planItem.tasks) && planItem.tasks.length > 0)
             ? planItem.tasks
             : (baseTopic.defaultChecklist || []).map((txt, idx) => ({ id: `task_${idx}`, text: txt, completed: false }));
@@ -792,7 +792,7 @@ const GatePlannerEngine = {
                         </div>
                         <div class="gma-item">
                             <small>Reschedule Date (Sec 24)</small>
-                            <input type="date" class="form-input sm" id="gateModalRescheduleDate" value="${effectiveDate}" min="2026-10-01" max="2027-01-31">
+                            <input type="date" class="form-input sm" id="gateModalRescheduleDate" value="${effectiveDate}" min="2026-12-14" max="${(typeof GATE_CONFIG !== 'undefined' && GATE_CONFIG.DATE_RANGE && GATE_CONFIG.DATE_RANGE.end) || '2027-03-31'}">
                         </div>
                     </div>
 
@@ -828,6 +828,14 @@ const GatePlannerEngine = {
                     <div class="gate-modal-notes-box">
                         <label for="gateModalUserNotes" class="notes-lbl">Personal Study Notes & Formulas:</label>
                         <textarea id="gateModalUserNotes" class="form-textarea" rows="3" placeholder="Key insights, tricky formulas, or handbook problem references...">${this.escapeHtml(userNotes)}</textarea>
+                    </div>
+
+                    <!-- Universal YouTube Playlist Importer for this GATE Subject -->
+                    <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-subtle);">
+                        <div style="font-size: 12px; font-weight: 700; color: var(--teal); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 10px;">
+                            📺 Video Playlist — ${this.escapeHtml(subject.name)}
+                        </div>
+                        ${typeof YouTubePlaylists !== 'undefined' ? YouTubePlaylists.renderWidget('gate:' + subject.id, { label: subject.name }) : ''}
                     </div>
                 </div>
 

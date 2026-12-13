@@ -83,11 +83,14 @@ const DSAEngine = {
      * Mark a problem's status (SOLVED, IN_PROGRESS, REVISIT, NOT_STARTED)
      */
     setProblemStatus(problemId, status, notes = '') {
+        const existing = Store.getDsaProgress(problemId) || {};
         const solvedDate = status === APP_CONFIG.DSA_STATUS.SOLVED ? DateUtils.todayIST() : null;
         Store.setDsaProgress(problemId, {
+            ...existing,
             status,
             solvedDate,
-            notes: notes || ''
+            notes: notes || existing.notes || '',
+            language: existing.language || 'C++'
         });
 
         // Also update any matching task for today

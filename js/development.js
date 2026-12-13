@@ -716,6 +716,11 @@ const DevelopmentEngine = {
                         </tbody>
                     </table>
                 </div>
+
+                <div style="margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border-subtle);">
+                    <h4 style="margin: 0 0 10px 0; font-size: 14px; color: var(--teal);">📺 Import Additional YouTube Playlists for ${tech.name}</h4>
+                    ${typeof YouTubePlaylists !== 'undefined' ? YouTubePlaylists.renderWidget('dev:' + tech.id, { label: tech.name }) : ''}
+                </div>
             </div>
         `;
     },

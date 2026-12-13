@@ -92,6 +92,11 @@
   to = "/.netlify/functions/judge"
   status = 200
 
+[[redirects]]
+  from = "/api/youtube/playlist"
+  to = "/.netlify/functions/youtube-playlist"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]

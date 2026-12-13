@@ -418,9 +418,11 @@ const App = {
         const headings = {
             today: "Today's Missions",
             calendar: "2-Year Command Calendar",
-            dsa: "Striver A2Z DSA Progression",
+            dsa: "Striver A2Z DSA Progression (C++ → Java)",
             "ai-engine": "Adaptive AI Study Engine & Tutor",
-            development: "Full-Stack Development Command Center",
+            aiml: "AI & ML → AURA (18-Step Roadmap)",
+            java: "Core Java Mastery (Zero to Placement)",
+            development: "Web & AI Backend (React + FastAPI)",
             gate: "GATE 2027 Study Planner & Command",
             mistakes: "Mistake Bank & Knowledge Weakness Map",
             food: "Gym, Workouts & Lifestyle Command",
@@ -446,6 +448,12 @@ const App = {
         else if (viewName === 'dsa') this.renderDsaView();
         else if (viewName === 'ai-engine') {
             if (typeof AIEngine !== 'undefined') AIEngine.render();
+        }
+        else if (viewName === 'aiml') {
+            if (typeof AiMlEngine !== 'undefined') AiMlEngine.render();
+        }
+        else if (viewName === 'java') {
+            if (typeof JavaEngine !== 'undefined') JavaEngine.render();
         }
         else if (viewName === 'development') {
             if (typeof DevelopmentEngine !== 'undefined') DevelopmentEngine.render();
@@ -1106,15 +1114,44 @@ const App = {
         const accordion = document.getElementById('dsaTopicAccordion');
         if (!accordion) return;
 
+        const focusStep = Number((Store.getSettings && Store.getSettings().dsaFocusStep) || 7);
+        const focusIdx = Math.max(0, Math.min(sections.length - 1, focusStep - 1));
+
+        // Ensure DSA focus & playlist toolbar exists right above the accordion
+        let toolbar = document.getElementById('dsaFocusAndYtToolbar');
+        if (!toolbar) {
+            toolbar = document.createElement('div');
+            toolbar.id = 'dsaFocusAndYtToolbar';
+            toolbar.style.marginBottom = '16px';
+            accordion.parentNode.insertBefore(toolbar, accordion);
+        }
+        toolbar.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px 16px;margin-bottom:10px;">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <span style="font-size:12px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:0.05em;">🎯 Current Focus Step</span>
+                    <select class="form-input" style="width:auto;padding:5px 10px;font-size:12.5px;" onchange="App.setDsaFocusStep(this.value)">
+                        ${sections.map((sec, idx) => `<option value="${idx + 1}" ${idx === focusIdx ? 'selected' : ''}>Step ${idx + 1}: ${sec.name}</option>`).join('')}
+                    </select>
+                    <span style="font-size:11.5px;color:var(--text-muted);">C++ default · Toggle per problem to track gradual Java re-solves</span>
+                </div>
+                <button type="button" class="action-btn-ghost" style="width:auto;padding:6px 12px;font-size:12px;" onclick="const p=document.getElementById('dsaYtPlaylistPanel');if(p)p.style.display=p.style.display==='none'?'block':'none';">
+                    📺 YouTube Playlists
+                </button>
+            </div>
+            <div id="dsaYtPlaylistPanel" style="display:none;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px 16px;">
+                ${typeof YouTubePlaylists !== 'undefined' ? YouTubePlaylists.renderWidget('dsa:global', { label: 'Striver DSA A2Z' }) : ''}
+            </div>
+        `;
+
         let html = '';
         sections.forEach((section, sIdx) => {
-            const isOpen = sIdx === 0;
+            const isOpen = sIdx === focusIdx;
             html += `
                 <div class="topic-section-card ${isOpen ? 'open' : ''}" id="section-card-${sIdx}" data-section-idx="${sIdx}">
                     <div class="topic-section-head" onclick="App.toggleDsaSection(${sIdx})">
                         <div class="topic-head-left">
                             <div class="topic-num-badge">${sIdx + 1}</div>
-                            <div class="topic-name">${section.name}</div>
+                            <div class="topic-name">${section.name}${sIdx === focusIdx ? ' <span class="track-chip gold" style="margin-left:8px;">Current Focus</span>' : ''}</div>
                         </div>
                         <div class="topic-head-right">
                             <span class="topic-count" id="section-count-${sIdx}">${section.solved} / ${section.total} (${section.percent}%)</span>
@@ -1153,15 +1190,21 @@ const App = {
                     <tbody>
                         ${sub.problems.map(prob => {
                             const diff = (prob.difficulty || 'Medium').toLowerCase();
+                            const prog = (typeof Store !== 'undefined' && Store.getDsaProgress) ? Store.getDsaProgress(prob.id) : {};
+                            const lang = prog.language || 'C++';
+                            const langCls = lang === 'Both' ? 'teal' : (lang === 'Java' ? 'gold' : '');
                             return `
                                 <tr class="problem-row" data-problem-id="${prob.id}">
-                                    <td style="width: 50%;">
+                                    <td style="width: 44%;">
                                         <div class="prob-name">${prob.name}</div>
                                     </td>
-                                    <td style="width: 15%;">
+                                    <td style="width: 12%;">
                                         <span class="difficulty-tag ${diff}">${prob.difficulty || 'Medium'}</span>
                                     </td>
-                                    <td style="width: 20%;">
+                                    <td style="width: 11%;">
+                                        <button type="button" class="dsa-lang-badge ${langCls}" data-lang-btn="${prob.id}" onclick="App.cycleDsaLanguage('${prob.id}', this)" title="Click to toggle C++ / Java / Both">${lang}</button>
+                                    </td>
+                                    <td style="width: 18%;">
                                         <div class="prob-links">
                                             ${prob.leetcode ? `<a href="${prob.leetcode}" target="_blank" rel="noopener" class="prob-link-btn">LeetCode ↗</a>` : ''}
                                             ${prob.article ? `<a href="${prob.article}" target="_blank" rel="noopener" class="prob-link-btn">Article ↗</a>` : ''}
@@ -1183,6 +1226,29 @@ const App = {
                 </table>
             </div>
         `).join('');
+    },
+
+    setDsaFocusStep(stepNum) {
+        const step = Math.max(1, parseInt(stepNum, 10) || 7);
+        if (typeof Store !== 'undefined' && Store.updateSettings) {
+            Store.updateSettings({ dsaFocusStep: step });
+        }
+        this.renderDsaView();
+        showToast(`DSA focus set to Step ${step}`, 'success');
+    },
+
+    cycleDsaLanguage(problemId, btnEl) {
+        const order = ['C++', 'Java', 'Both'];
+        const existing = (typeof Store !== 'undefined' && Store.getDsaProgress) ? Store.getDsaProgress(problemId) : {};
+        const curr = existing.language || 'C++';
+        const next = order[(order.indexOf(curr) + 1) % order.length];
+        if (typeof Store !== 'undefined' && Store.setDsaProgress) {
+            Store.setDsaProgress(problemId, { ...existing, language: next });
+        }
+        if (btnEl) {
+            btnEl.textContent = next;
+            btnEl.className = `dsa-lang-badge ${next === 'Both' ? 'teal' : (next === 'Java' ? 'gold' : '')}`;
+        }
     },
 
     toggleDsaSection(sIdx) {
@@ -1444,8 +1510,37 @@ const App = {
         if (document.getElementById('checkNotifyAiPlan')) document.getElementById('checkNotifyAiPlan').checked = settings.notifyAiPlan ?? true;
         if (document.getElementById('checkNotifyCreatine')) document.getElementById('checkNotifyCreatine').checked = settings.notifyCreatine ?? true;
 
+        // Inject optional YouTube Data API v3 Key setting once
+        const aiSec = document.getElementById('settingsSectionAi');
+        if (aiSec && !document.getElementById('settingsYouTubeApiCard')) {
+            const ytCard = document.createElement('div');
+            ytCard.id = 'settingsYouTubeApiCard';
+            ytCard.style.cssText = 'margin-top:16px;padding:14px;background:rgba(20,184,166,0.06);border:1px solid rgba(20,184,166,0.25);border-radius:var(--radius-sm);';
+            ytCard.innerHTML = `
+                <div style="font-size:12px;font-weight:700;color:var(--teal);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">📺 YouTube Data API v3 Key (Optional)</div>
+                <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px 0;line-height:1.45;">
+                    Not required for most playlists (zero-config importer runs automatically). Add a free YouTube Data API v3 key only if you want full pagination for 100+ video playlists & exact durations.
+                </p>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <input type="password" id="inputYouTubeApiKey" class="form-input" placeholder="AIzaSy... (optional)" style="flex:1;">
+                    <button type="button" class="btn-primary" style="padding:8px 14px;font-size:12px;" onclick="App.saveYouTubeApiKey()">Save</button>
+                </div>
+            `;
+            aiSec.appendChild(ytCard);
+        }
+        const ytInput = document.getElementById('inputYouTubeApiKey');
+        if (ytInput) ytInput.value = settings.youtubeApiKey || '';
+
         this.fetchGeminiStatus();
         notifModal.classList.add('active');
+    },
+
+    saveYouTubeApiKey() {
+        const key = (document.getElementById('inputYouTubeApiKey')?.value || '').trim();
+        if (typeof Store !== 'undefined' && Store.updateSettings) {
+            Store.updateSettings({ youtubeApiKey: key });
+        }
+        showToast(key ? 'YouTube Data API v3 key saved locally!' : 'YouTube API key cleared (using zero-config importer).', 'success');
     },
 
     switchSettingsTab(tab = 'ai') {

@@ -317,6 +317,14 @@
                     <span class="nav-icon">🤖</span>
                     <span>AI Study Engine</span>
                 </button>
+                <button class="nav-link" data-view="aiml">
+                    <span class="nav-icon">🧬</span>
+                    <span>AI & ML → AURA</span>
+                </button>
+                <button class="nav-link" data-view="java">
+                    <span class="nav-icon">☕</span>
+                    <span>Java Mastery</span>
+                </button>
                 <button class="nav-link" data-view="development">
                     <span class="nav-icon">💻</span>
                     <span>Development</span>
@@ -357,8 +365,8 @@
                 <!-- Sidebar Ultimate Goal Banner (Inside scrollable nav) -->
                 <div class="sidebar-goal-card" id="sidebarGoalCard" data-view="placement">
                     <span class="goal-badge">🎯 Ultimate Target</span>
-                    <div class="goal-title">Target: PLACEMENT</div>
-                    <div class="goal-sub" id="sidebarGoalSub">DSA • Full-Stack • Tier-1 Engineering</div>
+                    <div class="goal-title">Target: MARCH PLACEMENTS & AURA</div>
+                    <div class="goal-sub" id="sidebarGoalSub">DSA (C++→Java) • Core Java • AI/ML • FastAPI/React • GATE</div>
                 </div>
             </nav>
 
@@ -744,6 +752,12 @@
         <!-- VIEW 4: AI STUDY ENGINE & ADAPTIVE TUTOR -->
         <section id="view-ai-engine" class="view-section"></section>
 
+        <!-- VIEW 4.1: AI & ML -> AURA (18-Step Roadmap) -->
+        <section id="view-aiml" class="view-section"></section>
+
+        <!-- VIEW 4.2: JAVA MASTERY (Zero to Placement) -->
+        <section id="view-java" class="view-section"></section>
+
         <!-- VIEW: MISTAKE BANK & WEAKNESS MAP -->
         <section id="view-mistakes" class="view-section"></section>
 
@@ -826,9 +840,9 @@
 
             <div class="placement-hero-card" id="placementNormalHero">
                 <div class="placement-hero-left">
-                    <div class="placement-hero-eyebrow">🎯 FORGE CAREER COMMAND CENTER</div>
+                    <div class="placement-hero-eyebrow">🎯 MARCH 2027+ · JOSH TECHNOLOGY GROUP · THREE MEADOWS · AI/SDE INTERNSHIPS</div>
                     <h2>Placement Command Center</h2>
-                    <p>Complete roadmaps, verified YouTube courses, System Design deep dives, interactive mock interviews, and weekly exams.</p>
+                    <p>Complete roadmaps for Josh Technology Group, Three Meadows Software & AI/SDE roles — DSA (C++→Java), Core Java, AI/ML (→AURA), React + FastAPI, Core CS, and weekly exams.</p>
                 </div>
                 <div style="display: flex; gap: 12px; align-items: center;">
                     <button class="btn-placed-celebration" id="btnTriggerPlaced">
@@ -1005,9 +1019,9 @@
             <!-- Development Command Center Hero -->
             <div class="hero-banner dev-hero">
                 <div class="hero-content">
-                    <div class="dev-hero-eyebrow">💻 FORGE FULL-STACK DEVELOPMENT</div>
-                    <h3>Development Command Center</h3>
-                    <p>Master Full-Stack Development from JavaScript to Production. Learn fundamentals, follow exact video playlists, execute hands-on tasks, build production-grade projects, and defend system design decisions in interviews.</p>
+                    <div class="dev-hero-eyebrow">💻 WEB & AI BACKEND COMMAND CENTER</div>
+                    <h3>React + Python/FastAPI Stack</h3>
+                    <p>Focused lean full-stack path: <b>React (JavaScript)</b> on frontend and <b>Python + FastAPI</b> on backend with PostgreSQL, Docker, Auth, and AI streaming.</p>
                 </div>
                 <div class="progress-ring-box">
                     <div class="ring-wrapper">
@@ -1065,11 +1079,11 @@
             </div>
             <div class="dev-roadmap-container" id="devRoadmapList"></div>
 
-            <!-- 📚 13 INDIVIDUAL TECHNOLOGY SHEETS -->
+            <!-- 📚 12 INDIVIDUAL TECHNOLOGY SHEETS -->
             <div class="section-title-bar" style="margin-top: 36px;">
                 <div>
                     <h3>📚 Technology Curriculum & Sheets</h3>
-                    <p>Individual command sheets for all 13 core technologies with exact course playlists, practical tasks, and interview relevance.</p>
+                    <p>Individual command sheets for all 12 focused technologies (React + FastAPI stack) with playlists, practical tasks, and interview relevance.</p>
                 </div>
             </div>
             <div class="dev-tech-cards-grid" id="devTechCardsGrid"></div>
@@ -1077,8 +1091,8 @@
             <!-- 🚀 PRODUCTION PROJECTS HUB -->
             <div class="section-title-bar" id="devProjectsSection" style="margin-top: 40px;">
                 <div>
-                    <h3>🚀 Full-Stack Engineering Projects</h3>
-                    <p>8 progressive real-world projects from Beginner to Production Full-Stack SaaS Capstone with interview defense guides.</p>
+                    <h3>🚀 Focused Portfolio Projects (React + FastAPI + AI)</h3>
+                    <p>4 high-impact portfolio projects combining responsive React UI, FastAPI backend, RAG, and Agentic AI with interview defense guides.</p>
                 </div>
             </div>
             <div class="dev-projects-grid" id="devProjectsList"></div>
@@ -1377,8 +1391,10 @@
                 <label>Category</label>
                 <select class="form-select" id="inputTaskCategory">
                     <option value="DSA">DSA Practice</option>
-                    <option value="DEV">Full-Stack Development</option>
-                    <option value="COLLEGE">College Exam / Study</option>
+                    <option value="JAVA">Core Java</option>
+                    <option value="AIML">AI & ML (AURA)</option>
+                    <option value="DEV">Web Dev (React/FastAPI)</option>
+                    <option value="GATE">GATE / Core CS</option>
                     <option value="PROJECT">Project Work</option>
                     <option value="REVISION">Revision</option>
                     <option value="GENERAL">General</option>
@@ -2117,6 +2133,8 @@
 <script src="data/test-questions.js"></script>
 <script src="data/schedule.js"></script>
 <script src="data/dev-data.js"></script>
+<script src="data/aiml-data.js"></script>
+<script src="data/java-data.js"></script>
 <script src="data/nutrition-data.js"></script>
 <script src="js/vendor/supabase.js"></script>
 <script src="js/vendor/jspdf.umd.min.js"></script>
@@ -2133,8 +2151,11 @@
 <script src="js/test-engine.js"></script>
 <script src="js/notifications.js"></script>
 <script src="js/calendar.js"></script>
+<script src="js/youtube-playlists.js"></script>
 <script src="js/placement.js"></script>
 <script src="js/development.js"></script>
+<script src="js/aiml.js"></script>
+<script src="js/java.js"></script>
 <script src="js/ai-engine.js"></script>
 <script src="js/study-session.js"></script>
 <script src="js/recommend-engine.js"></script>
