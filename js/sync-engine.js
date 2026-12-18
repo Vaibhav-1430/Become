@@ -458,6 +458,12 @@ const SyncEngine = {
             case 'GATE_TOPIC_PROGRESS':
                 return await SupabaseService.saveGateTopicProgress(payload.progress);
 
+            case 'COMEBACK_STATE':
+                return await SupabaseService.saveComebackState(payload.state);
+
+            case 'COMEBACK_SESSION':
+                return await SupabaseService.saveComebackSession(payload.session);
+
             default:
                 console.warn(`[SyncEngine] Unknown mutation type: ${type}`);
                 return true; // Discard invalid mutation
@@ -759,6 +765,42 @@ const SyncEngine = {
             });
         } else {
             this.queueMutation('GATE_TOPIC_PROGRESS', { progress });
+        }
+    },
+
+    pushComebackState(state) {
+        if (!state) return;
+        const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+        const isAuth = typeof SupabaseService !== 'undefined' && SupabaseService.isAuthenticated();
+
+        if (isOnline && isAuth && this.pendingQueue.length === 0) {
+            this.updateStatus('SYNCING');
+            SupabaseService.saveComebackState(state).then(ok => {
+                if (ok) this.updateStatus('SYNCED');
+                else this.queueMutation('COMEBACK_STATE', { state });
+            }).catch(() => {
+                this.queueMutation('COMEBACK_STATE', { state });
+            });
+        } else {
+            this.queueMutation('COMEBACK_STATE', { state });
+        }
+    },
+
+    pushComebackSession(session) {
+        if (!session) return;
+        const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+        const isAuth = typeof SupabaseService !== 'undefined' && SupabaseService.isAuthenticated();
+
+        if (isOnline && isAuth && this.pendingQueue.length === 0) {
+            this.updateStatus('SYNCING');
+            SupabaseService.saveComebackSession(session).then(ok => {
+                if (ok) this.updateStatus('SYNCED');
+                else this.queueMutation('COMEBACK_SESSION', { session });
+            }).catch(() => {
+                this.queueMutation('COMEBACK_SESSION', { session });
+            });
+        } else {
+            this.queueMutation('COMEBACK_SESSION', { session });
         }
     },
 
@@ -1147,6 +1189,29 @@ const SyncEngine = {
                     };
                 }
             });
+        }
+
+        if (cloud.comebackState && cloud.comebackState.state_json) {
+            result.comeback = cloud.comebackState.state_json;
+        }
+        if (cloud.comebackSessions && Array.isArray(cloud.comebackSessions) && cloud.comebackSessions.length > 0) {
+            result.comeback = result.comeback || {};
+            result.comeback.sessions = cloud.comebackSessions.map(s => ({
+                id: s.id,
+                dateKey: s.date_key,
+                blockId: s.block_id,
+                phaseId: s.phase_id,
+                dayType: s.day_type,
+                title: s.title,
+                plannedMinutes: Number(s.planned_minutes || 0),
+                actualSeconds: Number(s.actual_seconds || 0),
+                pausedSeconds: Number(s.paused_seconds || 0),
+                status: s.status || 'COMPLETED',
+                notes: s.notes || '',
+                tasks: Array.isArray(s.tasks_json) ? s.tasks_json : [],
+                startedAt: s.started_at,
+                completedAt: s.completed_at
+            }));
         }
 
         return result;

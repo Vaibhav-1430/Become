@@ -42,6 +42,29 @@ class StorageManager {
                 modules: {}
             },
             playlists: {},
+            comeback: {
+                topics: {},          // topicId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED'|'REVISIT', completed: false, completedAt: null, notes: '' }
+                resources: {},       // resId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED', notes: '' }
+                dailyBlocks: {},     // `${dateKey}::${blockId}` -> { status, actualSeconds, pausedSeconds, notes, tasks: [], startedAt, completedAt, dayType, phaseId }
+                sessions: [],        // normalized session logs { id, dateKey, blockId, phaseId, dayType, title, plannedMinutes, actualSeconds, pausedSeconds, status, notes, tasks, startedAt, completedAt }
+                activeTimer: null,   // { dateKey, blockId, startedAtMs, accumulatedSeconds, isPaused, pausedAtMs, tasks: [] }
+                dayTypeOverrides: {},// dateKey -> 'free'|'college'|'sunday'
+                scheduleOverrides: {},// dateKey -> { blocks: [...], reason: '', createdAt: '' } (never overwrites source roadmap)
+                recoveryPlans: [],   // [ { id, createdAt, status: 'PENDING'|'ACCEPTED'|'EDITED'|'REJECTED', summary, items: [...] } ]
+                gatePyqs: {},        // subjectId -> { attempted, correct, incorrect, revised, notes }
+                gateMocks: [],       // [ { id, date, title, score, maxMarks, accuracy, notes } ]
+                sysDesignLogs: {},   // dateKey -> { minutes, topicId, notes, completed }
+                placementTasks: [],  // [ { id, trackId, company, title, status, date, notes } ]
+                placementMocks: [],  // [ { id, company, date, score, maxScore, feedback, topics } ]
+                jan10Config: {
+                    configured: false,
+                    gymTime: '06:00',
+                    collegeStart: '09:00',
+                    collegeEnd: '16:00',
+                    dismissedNotice: false
+                },
+                updatedAt: null
+            },
             aiProfile: {
                 preferredStudyWindows: ['06:45-08:15', '23:00-01:30'],
                 averageSessionDuration: 0,
@@ -246,6 +269,23 @@ class StorageManager {
                     playlists: {
                         ...(this.memoryState.playlists || {}),
                         ...(parsed.playlists || {})
+                    },
+                    comeback: {
+                        ...(this.memoryState.comeback || {}),
+                        ...(parsed.comeback || {}),
+                        topics: { ...(this.memoryState.comeback?.topics || {}), ...(parsed.comeback?.topics || {}) },
+                        resources: { ...(this.memoryState.comeback?.resources || {}), ...(parsed.comeback?.resources || {}) },
+                        dailyBlocks: { ...(this.memoryState.comeback?.dailyBlocks || {}), ...(parsed.comeback?.dailyBlocks || {}) },
+                        sessions: Array.isArray(parsed.comeback?.sessions) ? parsed.comeback.sessions : (this.memoryState.comeback?.sessions || []),
+                        dayTypeOverrides: { ...(this.memoryState.comeback?.dayTypeOverrides || {}), ...(parsed.comeback?.dayTypeOverrides || {}) },
+                        scheduleOverrides: { ...(this.memoryState.comeback?.scheduleOverrides || {}), ...(parsed.comeback?.scheduleOverrides || {}) },
+                        recoveryPlans: Array.isArray(parsed.comeback?.recoveryPlans) ? parsed.comeback.recoveryPlans : (this.memoryState.comeback?.recoveryPlans || []),
+                        gatePyqs: { ...(this.memoryState.comeback?.gatePyqs || {}), ...(parsed.comeback?.gatePyqs || {}) },
+                        gateMocks: Array.isArray(parsed.comeback?.gateMocks) ? parsed.comeback.gateMocks : (this.memoryState.comeback?.gateMocks || []),
+                        sysDesignLogs: { ...(this.memoryState.comeback?.sysDesignLogs || {}), ...(parsed.comeback?.sysDesignLogs || {}) },
+                        placementTasks: Array.isArray(parsed.comeback?.placementTasks) ? parsed.comeback.placementTasks : (this.memoryState.comeback?.placementTasks || []),
+                        placementMocks: Array.isArray(parsed.comeback?.placementMocks) ? parsed.comeback.placementMocks : (this.memoryState.comeback?.placementMocks || []),
+                        jan10Config: { ...(this.memoryState.comeback?.jan10Config || {}), ...(parsed.comeback?.jan10Config || {}) }
                     }
                 };
             }
@@ -855,6 +895,29 @@ class StorageManager {
                 modules: {}
             },
             playlists: {},
+            comeback: {
+                topics: {},          // topicId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED'|'REVISIT', completed: false, completedAt: null, notes: '' }
+                resources: {},       // resId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED', notes: '' }
+                dailyBlocks: {},     // `${dateKey}::${blockId}` -> { status, actualSeconds, pausedSeconds, notes, tasks: [], startedAt, completedAt, dayType, phaseId }
+                sessions: [],        // normalized session logs { id, dateKey, blockId, phaseId, dayType, title, plannedMinutes, actualSeconds, pausedSeconds, status, notes, tasks, startedAt, completedAt }
+                activeTimer: null,   // { dateKey, blockId, startedAtMs, accumulatedSeconds, isPaused, pausedAtMs, tasks: [] }
+                dayTypeOverrides: {},// dateKey -> 'free'|'college'|'sunday'
+                scheduleOverrides: {},// dateKey -> { blocks: [...], reason: '', createdAt: '' } (never overwrites source roadmap)
+                recoveryPlans: [],   // [ { id, createdAt, status: 'PENDING'|'ACCEPTED'|'EDITED'|'REJECTED', summary, items: [...] } ]
+                gatePyqs: {},        // subjectId -> { attempted, correct, incorrect, revised, notes }
+                gateMocks: [],       // [ { id, date, title, score, maxMarks, accuracy, notes } ]
+                sysDesignLogs: {},   // dateKey -> { minutes, topicId, notes, completed }
+                placementTasks: [],  // [ { id, trackId, company, title, status, date, notes } ]
+                placementMocks: [],  // [ { id, company, date, score, maxScore, feedback, topics } ]
+                jan10Config: {
+                    configured: false,
+                    gymTime: '06:00',
+                    collegeStart: '09:00',
+                    collegeEnd: '16:00',
+                    dismissedNotice: false
+                },
+                updatedAt: null
+            },
             placementHub: {
                 roadmaps: {},
                 resources: {},
@@ -3628,6 +3691,29 @@ class StorageManager {
                 modules: {}
             },
             playlists: {},
+            comeback: {
+                topics: {},          // topicId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED'|'REVISIT', completed: false, completedAt: null, notes: '' }
+                resources: {},       // resId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED', notes: '' }
+                dailyBlocks: {},     // `${dateKey}::${blockId}` -> { status, actualSeconds, pausedSeconds, notes, tasks: [], startedAt, completedAt, dayType, phaseId }
+                sessions: [],        // normalized session logs { id, dateKey, blockId, phaseId, dayType, title, plannedMinutes, actualSeconds, pausedSeconds, status, notes, tasks, startedAt, completedAt }
+                activeTimer: null,   // { dateKey, blockId, startedAtMs, accumulatedSeconds, isPaused, pausedAtMs, tasks: [] }
+                dayTypeOverrides: {},// dateKey -> 'free'|'college'|'sunday'
+                scheduleOverrides: {},// dateKey -> { blocks: [...], reason: '', createdAt: '' } (never overwrites source roadmap)
+                recoveryPlans: [],   // [ { id, createdAt, status: 'PENDING'|'ACCEPTED'|'EDITED'|'REJECTED', summary, items: [...] } ]
+                gatePyqs: {},        // subjectId -> { attempted, correct, incorrect, revised, notes }
+                gateMocks: [],       // [ { id, date, title, score, maxMarks, accuracy, notes } ]
+                sysDesignLogs: {},   // dateKey -> { minutes, topicId, notes, completed }
+                placementTasks: [],  // [ { id, trackId, company, title, status, date, notes } ]
+                placementMocks: [],  // [ { id, company, date, score, maxScore, feedback, topics } ]
+                jan10Config: {
+                    configured: false,
+                    gymTime: '06:00',
+                    collegeStart: '09:00',
+                    collegeEnd: '16:00',
+                    dismissedNotice: false
+                },
+                updatedAt: null
+            },
             aiProfile: {
                 preferredStudyWindows: ['06:45-08:15', '23:00-01:30'],
                 averageSessionDuration: 0,
@@ -4475,6 +4561,44 @@ class StorageManager {
 
     getAllPlaylists() {
         return this.memoryState.playlists || {};
+    }
+
+    // =========================================================================
+    // COMEBACK COMMAND CENTER
+    // =========================================================================
+    getComebackState() {
+        if (!this.memoryState.comeback || typeof this.memoryState.comeback !== 'object') {
+            this.memoryState.comeback = {
+                topics: {}, resources: {}, dailyBlocks: {}, sessions: [], activeTimer: null,
+                dayTypeOverrides: {}, scheduleOverrides: {}, recoveryPlans: [],
+                gatePyqs: {}, gateMocks: [], sysDesignLogs: {},
+                placementTasks: [], placementMocks: [],
+                jan10Config: { configured: false, gymTime: '06:00', collegeStart: '09:00', collegeEnd: '16:00', dismissedNotice: false },
+                updatedAt: null
+            };
+        }
+        return this.memoryState.comeback;
+    }
+
+    setComebackState(next, syncToCloud = true) {
+        const updated = { ...(next || {}), updatedAt: new Date().toISOString() };
+        this.memoryState.comeback = updated;
+        this.persist();
+        if (syncToCloud && typeof SyncEngine !== 'undefined' && SyncEngine.pushComebackState) {
+            SyncEngine.pushComebackState(updated);
+        }
+    }
+
+    logComebackSession(session) {
+        const st = this.getComebackState();
+        st.sessions = Array.isArray(st.sessions) ? st.sessions : [];
+        const idx = st.sessions.findIndex(s => s.id === session.id);
+        if (idx >= 0) st.sessions[idx] = session;
+        else st.sessions.unshift(session);
+        this.setComebackState(st, true);
+        if (typeof SyncEngine !== 'undefined' && SyncEngine.pushComebackSession) {
+            SyncEngine.pushComebackSession(session);
+        }
     }
 }
 

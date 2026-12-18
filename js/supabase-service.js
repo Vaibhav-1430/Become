@@ -411,6 +411,19 @@ const SupabaseService = {
             results.gateAttempts = gateAttemptsRes?.data || [];
             results.gateTopicProgress = gateTopicProgressRes?.data || [];
 
+            // Safe fetch for COMEBACK tables (graceful if migration not yet applied)
+            try {
+                const [cbStateRes, cbSessRes] = await Promise.all([
+                    this.client.from('comeback_command_state').select('*').eq('user_id', userId).maybeSingle(),
+                    this.client.from('comeback_study_sessions').select('*').eq('user_id', userId).order('date_key', { ascending: false })
+                ]);
+                results.comebackState = cbStateRes?.data || null;
+                results.comebackSessions = cbSessRes?.data || [];
+            } catch (cbErr) {
+                results.comebackState = null;
+                results.comebackSessions = [];
+            }
+
             // Relational queries for Workout Sessions (exercises & sets)
             const workoutSessions = workoutSessionsRes?.data || [];
             if (workoutSessions.length > 0) {
@@ -2369,6 +2382,60 @@ const SupabaseService = {
         } catch (e) {
             console.warn('[SupabaseService] getCloudRecordCounts error:', e.message);
             return { connected: true, dsa: 0, dev: 0, tasks: 0, sessions: 0, mistakes: 0, gym: 0, placement: 0, internships: 0, total: 0 };
+        }
+    },
+
+    async saveComebackState(state) {
+        const userId = this.getUserId();
+        if (!this.client || !userId || !state) return false;
+        try {
+            const row = {
+                user_id: userId,
+                state_json: state,
+                client_updated_at: state.updatedAt || new Date().toISOString(),
+                updated_at: new Date().toISOString()
+            };
+            const { error } = await this.client
+                .from('comeback_command_state')
+                .upsert([row], { onConflict: 'user_id' });
+            if (error) throw error;
+            return true;
+        } catch (e) {
+            console.warn('[SupabaseService] saveComebackState error:', e.message);
+            return false;
+        }
+    },
+
+    async saveComebackSession(session) {
+        const userId = this.getUserId();
+        if (!this.client || !userId || !session) return false;
+        try {
+            const row = {
+                user_id: userId,
+                id: String(session.id),
+                date_key: session.dateKey,
+                block_id: session.blockId,
+                phase_id: session.phaseId || 'phase1',
+                day_type: session.dayType || 'free',
+                title: session.title || 'Study Block',
+                planned_minutes: Number(session.plannedMinutes || 0),
+                actual_seconds: Number(session.actualSeconds || 0),
+                paused_seconds: Number(session.pausedSeconds || 0),
+                status: session.status || 'COMPLETED',
+                notes: session.notes || '',
+                tasks_json: Array.isArray(session.tasks) ? session.tasks : [],
+                started_at: session.startedAt || null,
+                completed_at: session.completedAt || null,
+                updated_at: new Date().toISOString()
+            };
+            const { error } = await this.client
+                .from('comeback_study_sessions')
+                .upsert([row], { onConflict: 'user_id,id' });
+            if (error) throw error;
+            return true;
+        } catch (e) {
+            console.warn('[SupabaseService] saveComebackSession error:', e.message);
+            return false;
         }
     }
 };

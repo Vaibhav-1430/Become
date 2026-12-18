@@ -1,0 +1,1345 @@
+/**
+ * FORGE — COMEBACK Command Center
+ * Complete Personal Learning, GATE 2027 & Placement OS
+ * 11 internal tabs, real study-block timers (paused time excluded),
+ * date-driven phase engine, and non-destructive Recovery Engine.
+ */
+
+const ComebackEngine = {
+    activeTab: 'overview',
+    selectedDate: null,
+    _timerInterval: null,
+    _pendingRecoveryPlan: null,
+    resourceFilter: 'ALL',
+
+    TABS: [
+        { id: 'overview', label: 'Overview', icon: '⚡' },
+        { id: 'daily', label: 'Daily Command Center', icon: '🗓️' },
+        { id: 'roadmap', label: 'Master Roadmap', icon: '🗺️' },
+        { id: 'gate', label: 'GATE 2027', icon: '🎓' },
+        { id: 'placement', label: 'Placement Hub', icon: '🏆' },
+        { id: 'java', label: 'Core Java', icon: '☕' },
+        { id: 'web', label: 'Web & Backend', icon: '💻' },
+        { id: 'sysdesign', label: 'System Design', icon: '🏗️' },
+        { id: 'aiml', label: 'AI & ML → AURA', icon: '🧬' },
+        { id: 'resources', label: 'Resources', icon: '📚' },
+        { id: 'analytics', label: 'Analytics', icon: '📊' }
+    ],
+
+    init() {
+        if (!this.selectedDate) {
+            this.selectedDate = DateUtils.todayIST();
+        }
+        this.ensureTimerTick();
+    },
+
+    getDate() {
+        if (!this.selectedDate) this.selectedDate = DateUtils.todayIST();
+        return this.selectedDate;
+    },
+
+    switchTab(tabId) {
+        this.activeTab = tabId;
+        this.render();
+    },
+
+    setDate(dateStr) {
+        if (!dateStr) return;
+        this.selectedDate = dateStr;
+        this.render();
+    },
+
+    // =========================================================================
+    // AUTHENTIC METRICS & PROGRESS CALCULATIONS (Zero Fake Data)
+    // =========================================================================
+    getMetrics() {
+        const today = DateUtils.todayIST();
+        const st = Store.getComebackState();
+        const allTopics = ComebackRecovery.getAllCanonicalTopics();
+        const totalTopics = allTopics.length;
+        const completedTopics = allTopics.filter(t => t.completed).length;
+        const pendingTopics = totalTopics - completedTopics;
+        const overallPct = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
+
+        const phase = ComebackRecovery.getPhaseForDate(today);
+        const dayType = ComebackRecovery.getDayTypeForDate(today);
+
+        // Current learning stage (first incomplete stage/topic for current phase)
+        const nextIncomplete = allTopics.find(t => !t.completed);
+        const currentStageLabel = nextIncomplete ? `${nextIncomplete.trackName} · ${nextIncomplete.stageName}` : 'All Roadmap Topics Completed';
+
+        // Study hours from actual COMEBACK sessions + completed dailyBlocks
+        const sessions = Array.isArray(st.sessions) ? st.sessions : [];
+        let totalSeconds = 0;
+        let weekSeconds = 0;
+        const nowDt = DateUtils.parseDate(today);
+        const weekAgoDt = new Date(nowDt);
+        weekAgoDt.setDate(weekAgoDt.getDate() - 6);
+        const weekStartStr = DateUtils.toDateStr(weekAgoDt);
+
+        const activeDaysSet = new Set();
+        sessions.forEach(s => {
+            const sec = Number(s.actualSeconds || 0);
+            totalSeconds += sec;
+            if (s.dateKey >= weekStartStr && s.dateKey <= today) {
+                weekSeconds += sec;
+            }
+            if (sec > 0 || s.status === 'COMPLETED') {
+                activeDaysSet.add(s.dateKey);
+            }
+        });
+
+        // Include live active timer elapsed time
+        const activeElapsed = this.getActiveTimerElapsedSeconds();
+        if (st.activeTimer && activeElapsed > 0) {
+            totalSeconds += activeElapsed;
+            if (st.activeTimer.dateKey >= weekStartStr && st.activeTimer.dateKey <= today) {
+                weekSeconds += activeElapsed;
+            }
+        }
+
+        // Streak & Weekly Consistency (out of last 7 days)
+        let streak = 0;
+        const checkDt = DateUtils.parseDate(today);
+        for (let i = 0; i < 365; i++) {
+            const dStr = DateUtils.toDateStr(checkDt);
+            const hasBlock = Object.keys(st.dailyBlocks || {}).some(k => k.startsWith(dStr + '::') && st.dailyBlocks[k].status === 'COMPLETED');
+            if (activeDaysSet.has(dStr) || hasBlock) {
+                streak++;
+                checkDt.setDate(checkDt.getDate() - 1);
+            } else {
+                if (i === 0) {
+                    checkDt.setDate(checkDt.getDate() - 1);
+                    continue;
+                }
+                break;
+            }
+        }
+
+        let activeDaysLast7 = 0;
+        for (let i = 0; i < 7; i++) {
+            const dt = DateUtils.parseDate(today);
+            dt.setDate(dt.getDate() - i);
+            const dStr = DateUtils.toDateStr(dt);
+            const hasBlock = Object.keys(st.dailyBlocks || {}).some(k => k.startsWith(dStr + '::') && st.dailyBlocks[k].status === 'COMPLETED');
+            if (activeDaysSet.has(dStr) || hasBlock) activeDaysLast7++;
+        }
+        const weeklyConsistencyPct = Math.round((activeDaysLast7 / 7) * 100);
+
+        // Today's completion percentage
+        const tt = COMEBACK_TIMETABLES[dayType] || COMEBACK_TIMETABLES.free;
+        const todayStudyBlocks = (tt.blocks || []).filter(b => b.isStudy);
+        const todayDoneBlocks = todayStudyBlocks.filter(b => {
+            const rec = (st.dailyBlocks || {})[`${today}::${b.id}`];
+            return rec && rec.status === 'COMPLETED';
+        }).length;
+        const todayCompletionPct = todayStudyBlocks.length > 0 ? Math.round((todayDoneBlocks / todayStudyBlocks.length) * 100) : 0;
+
+        // Upcoming deadlines
+        const upcomingDeadlines = allTopics
+            .filter(t => !t.completed && t.targetDate && t.targetDate >= today)
+            .sort((a, b) => a.targetDate.localeCompare(b.targetDate))
+            .slice(0, 4);
+
+        const nextMilestone = upcomingDeadlines[0]
+            ? `${upcomingDeadlines[0].name} (${upcomingDeadlines[0].targetDate})`
+            : (nextIncomplete ? nextIncomplete.name : 'AURA Capstone Complete');
+
+        // 9-Pillar Progress Breakdown (all computed from real saved data)
+        const calcTrackPct = (filterFn) => {
+            const subset = allTopics.filter(filterFn);
+            if (subset.length === 0) return 0;
+            return Math.round((subset.filter(t => t.completed).length / subset.length) * 100);
+        };
+
+        const dsaStats = (typeof DSAEngine !== 'undefined' && DSAEngine.getStats) ? DSAEngine.getStats() : { percent: 0, solved: 0, total: 443 };
+        const placementDone = (st.placementTasks || []).filter(t => t.status === 'COMPLETED').length + (st.placementMocks || []).length;
+        const placementTarget = (typeof COMEBACK_PLACEMENT_TRACKS !== 'undefined' ? COMEBACK_PLACEMENT_TRACKS.length : 10);
+        const placementPct = Math.min(100, Math.round((placementDone / placementTarget) * 100));
+
+        const gatePyqAttempted = Object.values(st.gatePyqs || {}).reduce((s, r) => s + Number(r.attempted || 0), 0);
+        const gatePlanPct = calcTrackPct(t => t.trackId === 'gate');
+        const gatePyqPct = Math.min(100, Math.round((gatePyqAttempted / COMEBACK_GATE_TOTAL_PYQS) * 100));
+        const gatePct = gatePyqAttempted > 0 ? Math.round((gatePlanPct + gatePyqPct) / 2) : gatePlanPct;
+
+        const pillars = [
+            { id: 'java', name: 'Core Java', pct: calcTrackPct(t => t.trackId === 'java'), icon: '☕', tab: 'java' },
+            { id: 'web', name: 'Web Development', pct: calcTrackPct(t => t.trackId === 'web' && (t.id === 'web_1_1' || t.id === 'web_2_1')), icon: '🌐', tab: 'web' },
+            { id: 'backend', name: 'Backend Development', pct: calcTrackPct(t => t.trackId === 'web' && ['web_3_1', 'web_3_2', 'web_4_1', 'web_5_1', 'web_6_1', 'web_7_1'].includes(t.id)), icon: '⚡', tab: 'web' },
+            { id: 'devops', name: 'DevOps', pct: calcTrackPct(t => t.trackId === 'web' && ['web_8_1', 'web_9_1', 'web_9_2'].includes(t.id)), icon: '🐳', tab: 'web' },
+            { id: 'sysdesign', name: 'System Design', pct: calcTrackPct(t => t.trackId === 'sysdesign'), icon: '🏗️', tab: 'sysdesign' },
+            { id: 'dsa', name: 'DSA (Striver A2Z)', pct: dsaStats.percent || 0, icon: '🧠', view: 'dsa' },
+            { id: 'gate', name: 'GATE 2027', pct: gatePct, icon: '🎓', tab: 'gate' },
+            { id: 'aiml', name: 'AI & ML → AURA', pct: calcTrackPct(t => t.trackId === 'aiml'), icon: '🧬', tab: 'aiml' },
+            { id: 'placement', name: 'Placement Prep', pct: placementPct, icon: '🏆', tab: 'placement' }
+        ];
+
+        return {
+            today,
+            phase,
+            dayType,
+            overallPct,
+            totalTopics,
+            completedTopics,
+            pendingTopics,
+            currentStageLabel,
+            totalHours: Math.round((totalSeconds / 3600) * 10) / 10,
+            weekHours: Math.round((weekSeconds / 3600) * 10) / 10,
+            streak,
+            weeklyConsistencyPct,
+            todayCompletionPct,
+            todayDoneBlocks,
+            todayStudyBlocksCount: todayStudyBlocks.length,
+            upcomingDeadlines,
+            nextMilestone,
+            pillars
+        };
+    },
+
+    // =========================================================================
+    // TOPIC, RESOURCE & CHECKLIST MUTATIONS (Persistent)
+    // =========================================================================
+    toggleTopic(topicId) {
+        const st = Store.getComebackState();
+        st.topics = st.topics || {};
+        const prev = st.topics[topicId] || {};
+        const nextCompleted = !prev.completed;
+        st.topics[topicId] = {
+            ...prev,
+            completed: nextCompleted,
+            status: nextCompleted ? 'COMPLETED' : 'NOT_STARTED',
+            completedAt: nextCompleted ? new Date().toISOString() : null
+        };
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    setTopicStatus(topicId, status) {
+        const st = Store.getComebackState();
+        st.topics = st.topics || {};
+        const prev = st.topics[topicId] || {};
+        const completed = status === 'COMPLETED';
+        st.topics[topicId] = {
+            ...prev,
+            status,
+            completed,
+            completedAt: completed ? (prev.completedAt || new Date().toISOString()) : null
+        };
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    saveTopicNotes(topicId, notes) {
+        const st = Store.getComebackState();
+        st.topics = st.topics || {};
+        st.topics[topicId] = { ...(st.topics[topicId] || {}), notes: notes || '' };
+        Store.setComebackState(st);
+        if (typeof showToast === 'function') showToast('Topic notes saved', 'success');
+    },
+
+    setResourceStatus(resId, status) {
+        const st = Store.getComebackState();
+        st.resources = st.resources || {};
+        st.resources[resId] = { ...(st.resources[resId] || {}), status };
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    // =========================================================================
+    // REAL STUDY BLOCK TIMERS (Paused Time Excluded)
+    // =========================================================================
+    getActiveTimerElapsedSeconds() {
+        const st = Store.getComebackState();
+        const t = st.activeTimer;
+        if (!t) return 0;
+        let sec = Number(t.accumulatedSeconds || 0);
+        if (!t.isPaused && t.startedAtMs) {
+            sec += Math.max(0, Math.floor((Date.now() - t.startedAtMs) / 1000));
+        }
+        return sec;
+    },
+
+    ensureTimerTick() {
+        if (this._timerInterval) return;
+        this._timerInterval = setInterval(() => {
+            const st = Store.getComebackState();
+            if (!st.activeTimer || st.activeTimer.isPaused) return;
+            const clockEl = document.getElementById(`cbTimerClock_${st.activeTimer.dateKey}_${st.activeTimer.blockId}`);
+            if (clockEl) {
+                clockEl.textContent = this.formatDuration(this.getActiveTimerElapsedSeconds());
+            }
+            const bannerClock = document.getElementById('cbActiveTimerBannerClock');
+            if (bannerClock) {
+                bannerClock.textContent = this.formatDuration(this.getActiveTimerElapsedSeconds());
+            }
+        }, 1000);
+    },
+
+    formatDuration(totalSec) {
+        const s = Math.max(0, Math.floor(totalSec || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const rem = s % 60;
+        const pad = n => String(n).padStart(2, '0');
+        return `${pad(h)}:${pad(m)}:${pad(rem)}`;
+    },
+
+    startBlockTimer(dateKey, blockId) {
+        const st = Store.getComebackState();
+        // If another timer is running, pause it first and save its elapsed seconds
+        if (st.activeTimer && (st.activeTimer.blockId !== blockId || st.activeTimer.dateKey !== dateKey)) {
+            this.pauseBlockTimer(true);
+        }
+        const refreshed = Store.getComebackState();
+        const key = `${dateKey}::${blockId}`;
+        const existingRec = (refreshed.dailyBlocks || {})[key] || {};
+        refreshed.activeTimer = {
+            dateKey,
+            blockId,
+            startedAtMs: Date.now(),
+            accumulatedSeconds: Number(existingRec.actualSeconds || 0),
+            pausedSeconds: Number(existingRec.pausedSeconds || 0),
+            isPaused: false,
+            pausedAtMs: null
+        };
+        refreshed.dailyBlocks = refreshed.dailyBlocks || {};
+        refreshed.dailyBlocks[key] = {
+            ...existingRec,
+            status: 'IN_PROGRESS',
+            startedAt: existingRec.startedAt || new Date().toISOString()
+        };
+        Store.setComebackState(refreshed);
+        this.ensureTimerTick();
+        this.render();
+    },
+
+    pauseBlockTimer(silent = false) {
+        const st = Store.getComebackState();
+        const t = st.activeTimer;
+        if (!t || t.isPaused) return;
+        const added = t.startedAtMs ? Math.max(0, Math.floor((Date.now() - t.startedAtMs) / 1000)) : 0;
+        t.accumulatedSeconds = Number(t.accumulatedSeconds || 0) + added;
+        t.isPaused = true;
+        t.pausedAtMs = Date.now();
+        t.startedAtMs = null;
+
+        const key = `${t.dateKey}::${t.blockId}`;
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), actualSeconds: t.accumulatedSeconds, status: 'PAUSED' };
+        Store.setComebackState(st);
+        if (!silent) this.render();
+    },
+
+    resumeBlockTimer() {
+        const st = Store.getComebackState();
+        const t = st.activeTimer;
+        if (!t || !t.isPaused) return;
+        const pausedAdd = t.pausedAtMs ? Math.max(0, Math.floor((Date.now() - t.pausedAtMs) / 1000)) : 0;
+        t.pausedSeconds = Number(t.pausedSeconds || 0) + pausedAdd;
+        t.isPaused = false;
+        t.pausedAtMs = null;
+        t.startedAtMs = Date.now();
+
+        const key = `${t.dateKey}::${t.blockId}`;
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), pausedSeconds: t.pausedSeconds, status: 'IN_PROGRESS' };
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    completeBlock(dateKey, blockId, plannedMinutes, title) {
+        const st = Store.getComebackState();
+        const key = `${dateKey}::${blockId}`;
+        let actualSeconds = Number((st.dailyBlocks || {})[key]?.actualSeconds || 0);
+        let pausedSeconds = Number((st.dailyBlocks || {})[key]?.pausedSeconds || 0);
+
+        if (st.activeTimer && st.activeTimer.dateKey === dateKey && st.activeTimer.blockId === blockId) {
+            actualSeconds = this.getActiveTimerElapsedSeconds();
+            pausedSeconds = Number(st.activeTimer.pausedSeconds || 0);
+            st.activeTimer = null;
+        }
+
+        const phase = ComebackRecovery.getPhaseForDate(dateKey);
+        const dayType = ComebackRecovery.getDayTypeForDate(dateKey);
+        const prevRec = (st.dailyBlocks || {})[key] || {};
+
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[key] = {
+            ...prevRec,
+            status: 'COMPLETED',
+            actualSeconds,
+            pausedSeconds,
+            phaseId: phase.id,
+            dayType,
+            completedAt: new Date().toISOString()
+        };
+        Store.setComebackState(st, false);
+
+        Store.logComebackSession({
+            id: `cb_${dateKey}_${blockId}`,
+            dateKey,
+            blockId,
+            phaseId: phase.id,
+            dayType,
+            title,
+            plannedMinutes: Number(plannedMinutes || 0),
+            actualSeconds,
+            pausedSeconds,
+            status: 'COMPLETED',
+            notes: prevRec.notes || '',
+            tasks: prevRec.tasks || [],
+            startedAt: prevRec.startedAt || new Date().toISOString(),
+            completedAt: new Date().toISOString()
+        });
+
+        // If System Design block, also record daily System Design log
+        if (blockId.endsWith('_sd')) {
+            const refreshed = Store.getComebackState();
+            refreshed.sysDesignLogs = refreshed.sysDesignLogs || {};
+            refreshed.sysDesignLogs[dateKey] = {
+                minutes: Math.max(Math.round(actualSeconds / 60), plannedMinutes || 45),
+                completed: true,
+                notes: prevRec.notes || ''
+            };
+            Store.setComebackState(refreshed);
+        }
+
+        if (typeof showToast === 'function') showToast(`Completed: ${title}`, 'success');
+        this.render();
+    },
+
+    skipBlock(dateKey, blockId) {
+        const st = Store.getComebackState();
+        if (st.activeTimer && st.activeTimer.dateKey === dateKey && st.activeTimer.blockId === blockId) {
+            st.activeTimer = null;
+        }
+        const key = `${dateKey}::${blockId}`;
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), status: 'SKIPPED' };
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    rescheduleBlockToTomorrow(dateKey, blockId, title, plannedMinutes) {
+        const dt = DateUtils.parseDate(dateKey);
+        dt.setDate(dt.getDate() + 1);
+        const tomorrow = DateUtils.toDateStr(dt);
+        const st = Store.getComebackState();
+        st.scheduleOverrides = st.scheduleOverrides || {};
+        st.scheduleOverrides[tomorrow] = st.scheduleOverrides[tomorrow] || [];
+        st.scheduleOverrides[tomorrow].push({
+            id: `resched_${dateKey}_${blockId}_${Date.now()}`,
+            title: `Rescheduled (${dateKey}): ${title}`,
+            originalDate: dateKey,
+            priority: 'MEDIUM',
+            estimatedMinutes: plannedMinutes || 60,
+            completed: false
+        });
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[`${dateKey}::${blockId}`] = { ...(st.dailyBlocks[`${dateKey}::${blockId}`] || {}), status: 'RESCHEDULED' };
+        Store.setComebackState(st);
+        if (typeof showToast === 'function') showToast(`Rescheduled to ${tomorrow} (original roadmap unchanged)`, 'info');
+        this.render();
+    },
+
+    saveBlockNotes(dateKey, blockId, notes) {
+        const st = Store.getComebackState();
+        const key = `${dateKey}::${blockId}`;
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), notes: notes || '' };
+        Store.setComebackState(st);
+        if (typeof showToast === 'function') showToast('Block notes saved', 'success');
+    },
+
+    addBlockSubtask(dateKey, blockId) {
+        const input = document.getElementById(`cbSubtaskInput_${dateKey}_${blockId}`);
+        const text = (input?.value || '').trim();
+        if (!text) return;
+        const st = Store.getComebackState();
+        const key = `${dateKey}::${blockId}`;
+        st.dailyBlocks = st.dailyBlocks || {};
+        const rec = st.dailyBlocks[key] || {};
+        rec.tasks = Array.isArray(rec.tasks) ? rec.tasks : [];
+        rec.tasks.push({ id: `st_${Date.now()}`, text, done: false });
+        st.dailyBlocks[key] = rec;
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    toggleBlockSubtask(dateKey, blockId, idx) {
+        const st = Store.getComebackState();
+        const key = `${dateKey}::${blockId}`;
+        const rec = (st.dailyBlocks || {})[key];
+        if (!rec || !Array.isArray(rec.tasks) || !rec.tasks[idx]) return;
+        rec.tasks[idx].done = !rec.tasks[idx].done;
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    toggleOverrideItem(dateKey, idx) {
+        const st = Store.getComebackState();
+        const arr = (st.scheduleOverrides || {})[dateKey];
+        if (!arr || !arr[idx]) return;
+        arr[idx].completed = !arr[idx].completed;
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    // =========================================================================
+    // RECOVERY MODAL WORKFLOW
+    // =========================================================================
+    openRecoveryModal() {
+        const plan = ComebackRecovery.analyzeRecovery(this.getDate());
+        this._pendingRecoveryPlan = plan;
+        let modal = document.getElementById('cbRecoveryModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'cbRecoveryModal';
+            modal.className = 'modal-overlay';
+            document.body.appendChild(modal);
+        }
+        this.renderRecoveryModal();
+        modal.classList.add('active');
+    },
+
+    closeRecoveryModal() {
+        const modal = document.getElementById('cbRecoveryModal');
+        if (modal) modal.classList.remove('active');
+    },
+
+    toggleRecoveryItemInclude(idx) {
+        if (!this._pendingRecoveryPlan) return;
+        const item = this._pendingRecoveryPlan.recommendedPlan[idx];
+        if (item) item.include = !item.include;
+        this.renderRecoveryModal();
+    },
+
+    updateRecoveryItemDate(idx, newDate) {
+        if (!this._pendingRecoveryPlan || !newDate) return;
+        const item = this._pendingRecoveryPlan.recommendedPlan[idx];
+        if (item) item.scheduledDate = newDate;
+    },
+
+    acceptRecoveryPlan(edited = false) {
+        if (!this._pendingRecoveryPlan) return;
+        ComebackRecovery.commitRecoveryPlan(this._pendingRecoveryPlan, edited ? 'EDITED' : 'ACCEPTED');
+        this.closeRecoveryModal();
+        if (typeof showToast === 'function') showToast('Recovery plan saved to Adjusted Schedule (original roadmap preserved)', 'success');
+        this.render();
+    },
+
+    rejectRecoveryPlan() {
+        if (!this._pendingRecoveryPlan) return;
+        ComebackRecovery.commitRecoveryPlan(this._pendingRecoveryPlan, 'REJECTED');
+        this.closeRecoveryModal();
+        if (typeof showToast === 'function') showToast('Recovery plan dismissed', 'info');
+        this.render();
+    },
+
+    renderRecoveryModal() {
+        const modal = document.getElementById('cbRecoveryModal');
+        const p = this._pendingRecoveryPlan;
+        if (!modal || !p) return;
+
+        modal.innerHTML = `
+            <div class="modal-window" style="width: min(840px, 95vw);">
+                <div class="modal-header">
+                    <div>
+                        <span class="wizard-modal-eyebrow">COMEBACK RECOVERY ENGINE</span>
+                        <h3 style="margin:2px 0 0 0;color:#fff;">🛡️ Recover My Schedule</h3>
+                    </div>
+                    <button type="button" class="btn-close-modal" onclick="ComebackEngine.closeRecoveryModal()">×</button>
+                </div>
+                <div class="modal-body" style="padding: 18px; max-height: 68vh; overflow-y: auto;">
+                    <div class="cb-recovery-summary-grid">
+                        <div class="cb-rec-stat"><small>Missed Blocks (14d)</small><strong>${p.missedBlocks.length} (${p.totalMissedHours}h)</strong></div>
+                        <div class="cb-rec-stat"><small>Overdue Topics</small><strong style="color:#f59e0b;">${p.overdueTopics.length}</strong></div>
+                        <div class="cb-rec-stat"><small>Urgent (Next 14d)</small><strong style="color:#2dd4bf;">${p.urgentTopics.length}</strong></div>
+                        <div class="cb-rec-stat"><small>Can Postpone (&gt;21d)</small><strong>${p.postponableTopics.length}</strong></div>
+                    </div>
+
+                    <div class="cb-impact-banner">
+                        <b>Milestone Impact:</b> ${this.escapeHtml(p.milestoneImpact)}
+                        <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Fixed commitments (Gym 4:00–5:30 PM, meals, sleep, college) are preserved. Original roadmap dates are never overwritten.</div>
+                    </div>
+
+                    <h4 style="margin:14px 0 8px 0;color:#fff;font-size:14px;">Recommended Distributed Recovery Plan (Edit dates or uncheck before accepting)</h4>
+                    ${p.recommendedPlan.length === 0 ? `<div class="yt-empty-state">You are completely caught up! No overdue topics or missed blocks.</div>` : `
+                        <div class="cb-rec-list">
+                            ${p.recommendedPlan.map((it, i) => `
+                                <div class="cb-rec-row">
+                                    <input type="checkbox" ${it.include ? 'checked' : ''} onchange="ComebackEngine.toggleRecoveryItemInclude(${i})">
+                                    <div style="flex:1;min-width:0;">
+                                        <div style="font-size:13px;font-weight:700;color:#fff;">${this.escapeHtml(it.title)}</div>
+                                        <div style="font-size:11.5px;color:var(--text-muted);">Original: ${it.originalDate} · Priority: <b style="color:var(--gold);">${it.priority}</b> · ~${it.estimatedMinutes}m</div>
+                                    </div>
+                                    <input type="date" class="form-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${it.scheduledDate}" onchange="ComebackEngine.updateRecoveryItemDate(${i}, this.value)">
+                                </div>
+                            `).join('')}
+                        </div>
+                    `}
+                </div>
+                <div class="modal-footer" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                    <button type="button" class="action-btn-ghost danger" style="width:auto;" onclick="ComebackEngine.rejectRecoveryPlan()">Reject Plan</button>
+                    <div style="display:flex;gap:8px;">
+                        <button type="button" class="action-btn-ghost" style="width:auto;" onclick="ComebackEngine.acceptRecoveryPlan(true)">Save Edited Plan</button>
+                        <button type="button" class="btn-primary" onclick="ComebackEngine.acceptRecoveryPlan(false)">Accept Recovery Plan ✓</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
+    // =========================================================================
+    // GATE, SYSTEM DESIGN & PLACEMENT MUTATIONS
+    // =========================================================================
+    updateGatePyq(subjectId, field, delta) {
+        const st = Store.getComebackState();
+        st.gatePyqs = st.gatePyqs || {};
+        const rec = st.gatePyqs[subjectId] || { attempted: 0, correct: 0, incorrect: 0, revised: false, notes: '' };
+        if (field === 'revised') {
+            rec.revised = !rec.revised;
+        } else {
+            rec[field] = Math.max(0, Number(rec[field] || 0) + delta);
+            if (field === 'correct' || field === 'incorrect') {
+                rec.attempted = Number(rec.correct || 0) + Number(rec.incorrect || 0);
+            }
+        }
+        st.gatePyqs[subjectId] = rec;
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    addGateMock() {
+        const title = (document.getElementById('cbGateMockTitle')?.value || '').trim();
+        const score = parseFloat(document.getElementById('cbGateMockScore')?.value || '0');
+        const maxMarks = parseFloat(document.getElementById('cbGateMockMax')?.value || '100');
+        if (!title) return;
+        const st = Store.getComebackState();
+        st.gateMocks = Array.isArray(st.gateMocks) ? st.gateMocks : [];
+        st.gateMocks.unshift({
+            id: `gm_${Date.now()}`,
+            date: DateUtils.todayIST(),
+            title,
+            score: isNaN(score) ? 0 : score,
+            maxMarks: isNaN(maxMarks) || maxMarks <= 0 ? 100 : maxMarks,
+            accuracy: maxMarks > 0 ? Math.round((score / maxMarks) * 100) : 0
+        });
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    logSysDesignToday() {
+        const today = DateUtils.todayIST();
+        const mins = parseInt(document.getElementById('cbSdMinsInput')?.value || '45', 10);
+        const notes = (document.getElementById('cbSdNotesInput')?.value || '').trim();
+        const st = Store.getComebackState();
+        st.sysDesignLogs = st.sysDesignLogs || {};
+        st.sysDesignLogs[today] = { minutes: Math.max(1, mins || 45), completed: true, notes };
+        Store.setComebackState(st);
+        if (typeof showToast === 'function') showToast('Daily System Design commitment logged!', 'success');
+        this.render();
+    },
+
+    addPlacementTask() {
+        const title = (document.getElementById('cbPlTaskTitle')?.value || '').trim();
+        const company = document.getElementById('cbPlTaskCompany')?.value || 'Josh Technology Group';
+        const trackId = document.getElementById('cbPlTaskTrack')?.value || 'pl_core_java';
+        if (!title) return;
+        const st = Store.getComebackState();
+        st.placementTasks = Array.isArray(st.placementTasks) ? st.placementTasks : [];
+        st.placementTasks.unshift({
+            id: `pt_${Date.now()}`,
+            title,
+            company,
+            trackId,
+            status: 'PENDING',
+            date: DateUtils.todayIST()
+        });
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    togglePlacementTask(id) {
+        const st = Store.getComebackState();
+        const t = (st.placementTasks || []).find(x => x.id === id);
+        if (t) {
+            t.status = t.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
+            Store.setComebackState(st);
+            this.render();
+        }
+    },
+
+    addPlacementMock() {
+        const company = document.getElementById('cbPlMockCompany')?.value || 'Josh Technology Group';
+        const score = parseFloat(document.getElementById('cbPlMockScore')?.value || '0');
+        const maxScore = parseFloat(document.getElementById('cbPlMockMax')?.value || '100');
+        const feedback = (document.getElementById('cbPlMockFeedback')?.value || '').trim();
+        const st = Store.getComebackState();
+        st.placementMocks = Array.isArray(st.placementMocks) ? st.placementMocks : [];
+        st.placementMocks.unshift({
+            id: `pm_${Date.now()}`,
+            company,
+            date: DateUtils.todayIST(),
+            score: isNaN(score) ? 0 : score,
+            maxScore: isNaN(maxScore) || maxScore <= 0 ? 100 : maxScore,
+            feedback
+        });
+        Store.setComebackState(st);
+        this.render();
+    },
+
+    saveJan10Routine() {
+        const gym = document.getElementById('cbJan10Gym')?.value || '06:00';
+        const colStart = document.getElementById('cbJan10ColStart')?.value || '09:00';
+        const colEnd = document.getElementById('cbJan10ColEnd')?.value || '16:00';
+        ComebackRecovery.saveJan10Config(gym, colStart, colEnd, true);
+        if (typeof showToast === 'function') showToast('Jan 10 routine transition saved', 'success');
+        this.render();
+    },
+
+    // =========================================================================
+    // MAIN RENDERER & 11 TAB VIEWS
+    // =========================================================================
+    render() {
+        const container = document.getElementById('view-comeback');
+        if (!container) return;
+
+        const m = this.getMetrics();
+        const st = Store.getComebackState();
+        const jan10 = ComebackRecovery.getJan10Status(m.today);
+
+        const jan10Banner = jan10.needsAttention ? `
+            <div class="cb-jan10-banner">
+                <div>
+                    <b>⏰ Scheduled Routine Transition (From Jan 10, 2027)</b>
+                    <p style="margin:3px 0 0 0;font-size:12.5px;color:var(--text-secondary);">
+                        Gym moves to <b>6:00 AM</b> and College moves to <b>9:00 AM</b>. Detailed 6th-semester college timetable is pending — keeping current night-owl schedule until you configure actual college hours.
+                    </p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <input type="time" id="cbJan10Gym" class="form-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${jan10.config.gymTime || '06:00'}" title="Gym Time">
+                    <input type="time" id="cbJan10ColStart" class="form-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${jan10.config.collegeStart || '09:00'}" title="College Start">
+                    <input type="time" id="cbJan10ColEnd" class="form-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${jan10.config.collegeEnd || '16:00'}" title="College End">
+                    <button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="ComebackEngine.saveJan10Routine()">Save College Hours</button>
+                </div>
+            </div>
+        ` : '';
+
+        const activeTimerBanner = st.activeTimer ? `
+            <div class="cb-active-timer-bar">
+                <span>⏱️ Active Study Block: <b>${this.escapeHtml(st.activeTimer.blockId)}</b> (${st.activeTimer.dateKey})</span>
+                <span id="cbActiveTimerBannerClock" class="cb-timer-clock">${this.formatDuration(this.getActiveTimerElapsedSeconds())}</span>
+                <div style="display:flex;gap:6px;">
+                    ${st.activeTimer.isPaused
+                        ? `<button type="button" class="btn-primary" style="padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>`
+                        : `<button type="button" class="action-btn-ghost" style="width:auto;padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>`
+                    }
+                    <button type="button" class="action-btn-ghost" style="width:auto;padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.switchTab('daily')">Open Block →</button>
+                </div>
+            </div>
+        ` : '';
+
+        let tabContent = '';
+        if (this.activeTab === 'overview') tabContent = this.renderOverview(m);
+        else if (this.activeTab === 'daily') tabContent = this.renderDailyCommand();
+        else if (this.activeTab === 'roadmap') tabContent = this.renderMasterRoadmap();
+        else if (this.activeTab === 'gate') tabContent = this.renderGateTab();
+        else if (this.activeTab === 'placement') tabContent = this.renderPlacementTab();
+        else if (this.activeTab === 'java') tabContent = this.renderStageRoadmapTab(COMEBACK_JAVA_STAGES, 'Core Java — Zero to Placement (8 Stages)', 'Target: March 2027 campus placements — Josh Technology Group & Three Meadows Software Pvt. Ltd.');
+        else if (this.activeTab === 'web') tabContent = this.renderWebTab();
+        else if (this.activeTab === 'sysdesign') tabContent = this.renderSysDesignTab();
+        else if (this.activeTab === 'aiml') tabContent = this.renderAiMlTab();
+        else if (this.activeTab === 'resources') tabContent = this.renderResourcesTab();
+        else if (this.activeTab === 'analytics') tabContent = this.renderAnalyticsTab(m);
+
+        container.innerHTML = `
+            <div class="cb-header-hero">
+                <div>
+                    <div class="cb-eyebrow">FORGE · MASTER TIMETABLE & ROADMAP COMMAND CENTER</div>
+                    <h2 class="cb-main-title">COMEBACK</h2>
+                    <p class="cb-main-sub">Your roadmap. Your discipline. Your future.</p>
+                </div>
+                <div class="cb-header-actions">
+                    <button type="button" class="btn-primary cb-btn-glow" onclick="ComebackEngine.switchTab('daily')">▶ START TODAY'S COMEBACK</button>
+                    <button type="button" class="action-btn-ghost cb-btn-recover" onclick="ComebackEngine.openRecoveryModal()">🛡️ RECOVER MY SCHEDULE</button>
+                </div>
+            </div>
+
+            ${jan10Banner}
+            ${activeTimerBanner}
+
+            <div class="cb-tabs-nav" role="tablist">
+                ${this.TABS.map(t => `
+                    <button type="button" class="cb-tab-btn ${this.activeTab === t.id ? 'active' : ''}" onclick="ComebackEngine.switchTab('${t.id}')">
+                        <span>${t.icon}</span>
+                        <span>${t.label}</span>
+                    </button>
+                `).join('')}
+            </div>
+
+            <div class="cb-tab-body">
+                ${tabContent}
+            </div>
+        `;
+    },
+
+    renderOverview(m) {
+        return `
+            <div class="cb-kpi-grid">
+                <div class="cb-kpi-card highlight">
+                    <small>Overall Roadmap</small>
+                    <strong>${m.overallPct}%</strong>
+                    <span>${m.completedTopics} completed · ${m.pendingTopics} pending</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Current Phase (Auto)</small>
+                    <strong style="font-size:16px;">${m.phase.code}: ${m.phase.label}</strong>
+                    <span>${m.phase.subLabel}</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Today's Completion</small>
+                    <strong>${m.todayCompletionPct}%</strong>
+                    <span>${m.todayDoneBlocks}/${m.todayStudyBlocksCount} study blocks (${m.dayType})</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Study Hours</small>
+                    <strong>${m.totalHours}h total</strong>
+                    <span>${m.weekHours}h this week</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Streak & Consistency</small>
+                    <strong>${m.streak}d streak</strong>
+                    <span>${m.weeklyConsistencyPct}% weekly consistency</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Next Milestone</small>
+                    <strong style="font-size:13.5px;line-height:1.3;">${this.escapeHtml(m.nextMilestone)}</strong>
+                    <span>Stage: ${this.escapeHtml(m.currentStageLabel)}</span>
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>9-Pillar Progress Overview</h3>
+                    <span>Computed directly from saved progress (no synthetic metrics)</span>
+                </div>
+                <div class="cb-pillars-grid">
+                    ${m.pillars.map(p => `
+                        <div class="cb-pillar-card" onclick="${p.tab ? `ComebackEngine.switchTab('${p.tab}')` : `App.switchView('${p.view}')`}">
+                            <div class="cb-pillar-top">
+                                <span>${p.icon} ${p.name}</span>
+                                <b>${p.pct}%</b>
+                            </div>
+                            <div class="track-mini-progress"><div class="track-mini-fill" style="width:${p.pct}%"></div></div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>Upcoming Deadlines</h3>
+                    <span>GATE 2027: ${COMEBACK_META.gateExamDates.label}</span>
+                </div>
+                ${m.upcomingDeadlines.length === 0 ? `<div class="yt-empty-state">No pending deadlines.</div>` : `
+                    <div class="cb-deadlines-list">
+                        ${m.upcomingDeadlines.map(d => `
+                            <div class="cb-deadline-row">
+                                <div>
+                                    <b>${this.escapeHtml(d.name)}</b>
+                                    <div style="font-size:11.5px;color:var(--text-muted);">${this.escapeHtml(d.trackName)} · ${this.escapeHtml(d.stageName)}</div>
+                                </div>
+                                <span class="track-chip gold">Due ${d.targetDate}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `}
+            </div>
+        `;
+    },
+
+    renderDailyCommand() {
+        const d = this.getDate();
+        const phase = ComebackRecovery.getPhaseForDate(d);
+        const dayType = ComebackRecovery.getDayTypeForDate(d);
+        const tt = COMEBACK_TIMETABLES[dayType] || COMEBACK_TIMETABLES.free;
+        const st = Store.getComebackState();
+        const overrides = (st.scheduleOverrides || {})[d] || [];
+
+        return `
+            <div class="cb-daily-toolbar">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <label style="font-size:12px;color:var(--text-muted);">Date:</label>
+                    <input type="date" class="form-input" style="width:auto;padding:5px 10px;" value="${d}" onchange="ComebackEngine.setDate(this.value)">
+                    <span class="track-chip gold">${phase.code} (${phase.label}) · ${phase.subLabel}</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${['free', 'college', 'sunday'].map(dt => `
+                        <button type="button" class="cb-pill-btn ${dayType === dt ? 'active' : ''}" onclick="ComebackRecovery.setDayTypeOverride('${d}','${dt}'); ComebackEngine.render();">
+                            ${dt === 'free' ? 'Winter Break / Free' : (dt === 'college' ? '6th Sem College' : 'Sunday Revision / Mock')}
+                        </button>
+                    `).join('')}
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>${tt.title}</h3>
+                    <span>${tt.subtitle}</span>
+                </div>
+                <div class="cb-blocks-stack">
+                    ${(tt.blocks || []).map(b => {
+                        const key = `${d}::${b.id}`;
+                        const rec = (st.dailyBlocks || {})[key] || {};
+                        const isTimerOn = st.activeTimer && st.activeTimer.dateKey === d && st.activeTimer.blockId === b.id;
+                        const elapsed = isTimerOn ? this.getActiveTimerElapsedSeconds() : Number(rec.actualSeconds || 0);
+                        const desc = b.phases ? (b.phases[phase.id] || '') : (b.allPhases || '');
+                        const status = rec.status || 'NOT_STARTED';
+                        const subtasks = Array.isArray(rec.tasks) ? rec.tasks : [];
+
+                        return `
+                            <div class="cb-block-card ${b.isSystemDesign ? 'is-sd' : ''} ${status === 'COMPLETED' ? 'is-done' : ''}">
+                                <div class="cb-block-top">
+                                    <div>
+                                        <span class="cb-block-time">${b.time}</span>
+                                        <h4 class="cb-block-title">${b.block}</h4>
+                                    </div>
+                                    <div class="cb-block-status-wrap">
+                                        ${b.isStudy ? `<span id="cbTimerClock_${d}_${b.id}" class="cb-timer-clock">${this.formatDuration(elapsed)}</span>` : ''}
+                                        <span class="track-chip ${status === 'COMPLETED' ? 'teal' : (status === 'IN_PROGRESS' ? 'gold' : '')}">${status}</span>
+                                    </div>
+                                </div>
+                                <p class="cb-block-desc">${this.escapeHtml(desc)}</p>
+                                ${b.isStudy ? `
+                                    <div class="cb-block-controls">
+                                        ${!isTimerOn
+                                            ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.startBlockTimer('${d}','${b.id}')">▶ Start</button>`
+                                            : (st.activeTimer.isPaused
+                                                ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>`
+                                                : `<button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>`)
+                                        }
+                                        <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.completeBlock('${d}','${b.id}',${b.plannedMinutes || 60},'${this.escapeJs(b.block)}')">✓ Complete</button>
+                                        <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.skipBlock('${d}','${b.id}')">⏭ Skip</button>
+                                        <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.rescheduleBlockToTomorrow('${d}','${b.id}','${this.escapeJs(b.block)}',${b.plannedMinutes || 60})">↪ Tomorrow</button>
+                                    </div>
+                                    <div class="cb-block-subtasks">
+                                        ${subtasks.map((stItem, idx) => `
+                                            <label class="cb-subtask-item ${stItem.done ? 'done' : ''}">
+                                                <input type="checkbox" ${stItem.done ? 'checked' : ''} onchange="ComebackEngine.toggleBlockSubtask('${d}','${b.id}',${idx})">
+                                                <span>${this.escapeHtml(stItem.text)}</span>
+                                            </label>
+                                        `).join('')}
+                                        <div style="display:flex;gap:6px;margin-top:6px;">
+                                            <input type="text" id="cbSubtaskInput_${d}_${b.id}" class="form-input" style="padding:4px 8px;font-size:12px;" placeholder="Add task inside this block...">
+                                            <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.addBlockSubtask('${d}','${b.id}')">＋ Task</button>
+                                        </div>
+                                        <textarea class="form-input" rows="1" style="margin-top:6px;font-size:12px;" placeholder="Block notes..." onchange="ComebackEngine.saveBlockNotes('${d}','${b.id}',this.value)">${this.escapeHtml(rec.notes || '')}</textarea>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+
+            ${overrides.length > 0 ? `
+                <div class="cb-section-card">
+                    <div class="cb-section-head">
+                        <h3>Adjusted Recovery & Rescheduled Tasks (${d})</h3>
+                        <span>Separate from canonical roadmap</span>
+                    </div>
+                    <div class="track-checklist">
+                        ${overrides.map((ov, idx) => `
+                            <label class="track-check-row ${ov.completed ? 'is-done' : ''}">
+                                <input type="checkbox" ${ov.completed ? 'checked' : ''} onchange="ComebackEngine.toggleOverrideItem('${d}',${idx})">
+                                <span><b>${this.escapeHtml(ov.title)}</b> <small style="color:var(--text-muted);">(from ${ov.originalDate} · ${ov.estimatedMinutes}m)</small></span>
+                            </label>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : ''}
+        `;
+    },
+
+    renderMasterRoadmap() {
+        return `
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>Master Calendar (Dec 19, 2026 to late 2027)</h3>
+                    <span>Click any phase to open its detailed roadmap</span>
+                </div>
+                <div class="cb-timeline-horizontal">
+                    ${COMEBACK_CALENDAR_PHASES.map(cp => `
+                        <div class="cb-phase-card ${cp.isExam ? 'is-exam' : ''}" onclick="ComebackEngine.switchTab('${cp.id === 'cal_gate' ? 'gate' : (cp.id === 'cal_phase1' ? 'java' : (cp.id === 'cal_phase2' ? 'placement' : 'aiml'))}')">
+                            <span class="track-chip ${cp.isExam ? 'warn' : 'gold'}">${cp.dates}</span>
+                            <h4>${cp.title}</h4>
+                            <p>${cp.mainFocus}</p>
+                            <small><b>Also running:</b> ${cp.alsoRunning}</small>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>Phase Timeline Breakdown</h3>
+                    <span>Exact PDF timeline</span>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="internship-table">
+                        <thead><tr><th>Dates</th><th>Focus</th><th>Alongside</th></tr></thead>
+                        <tbody>
+                            ${COMEBACK_PHASE_TIMELINE.map(r => `
+                                <tr>
+                                    <td><b style="color:${r.isExam ? '#fbbf24' : 'var(--gold)'};">${r.dates}</b></td>
+                                    <td>${r.focus}</td>
+                                    <td style="color:var(--text-secondary);">${r.alongside}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    },
+
+    renderGateTab() {
+        const st = Store.getComebackState();
+        const today = DateUtils.todayIST();
+        const daysToExam = Math.ceil((DateUtils.parseDate(COMEBACK_META.gateExamDates.start) - DateUtils.parseDate(today)) / 86400000);
+        const totalAttempted = Object.values(st.gatePyqs || {}).reduce((s, r) => s + Number(r.attempted || 0), 0);
+        const totalCorrect = Object.values(st.gatePyqs || {}).reduce((s, r) => s + Number(r.correct || 0), 0);
+
+        return `
+            <div class="cb-kpi-grid">
+                <div class="cb-kpi-card highlight">
+                    <small>GATE 2027 Exam (Tentative)</small>
+                    <strong>${daysToExam >= 0 ? `${daysToExam} days` : 'Completed'}</strong>
+                    <span>${COMEBACK_META.gateExamDates.label} · Finish by Feb 5</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Total PYQs Attempted</small>
+                    <strong>${totalAttempted} / ${COMEBACK_GATE_TOTAL_PYQS}</strong>
+                    <span>${totalCorrect} correct (${totalAttempted > 0 ? Math.round((totalCorrect / totalAttempted) * 100) : 0}% accuracy)</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>General Aptitude Note</small>
+                    <strong style="font-size:15px;">15 Marks / 100</strong>
+                    <span>Excluded from 1,155 PYQ dataset</span>
+                </div>
+            </div>
+
+            <div class="cb-impact-banner">${COMEBACK_GATE_GA_NOTE}</div>
+
+            ${this.renderStageRoadmapTab(
+                [{ id: 'gate_plan_grp', stage: 'GATE CS Study Plan (Dec 19 – Feb 5 & Post-Exam)', when: 'Dec 19 – Feb 5', topics: COMEBACK_GATE_PLAN.map(g => ({ id: g.id, name: g.topic, notes: g.notes, startDate: g.startDate, targetDate: g.endDate, resourceIds: g.resourceIds })) }],
+                'GATE CS Study Plan',
+                'Target: Finish every subject and revision by February 5, 2027 (exam dates tentative).'
+            )}
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>GATE CSE Weightage & PYQ Tracker (14 Subjects · 1,155 PYQs)</h3>
+                    <span>Test365 21 papers (2014–2026) · Ordered by PDF study priority</span>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="internship-table">
+                        <thead><tr><th>Order</th><th>Subject</th><th>PYQs</th><th>Share</th><th>Attempted</th><th>Correct / Wrong</th><th>Revised</th></tr></thead>
+                        <tbody>
+                            ${COMEBACK_GATE_SUBJECTS.map(s => {
+                                const rec = (st.gatePyqs || {})[s.id] || { attempted: 0, correct: 0, incorrect: 0, revised: false };
+                                return `
+                                    <tr>
+                                        <td><b>${s.order}</b></td>
+                                        <td>${s.name}</td>
+                                        <td>${s.pyqs}</td>
+                                        <td>${s.share}%</td>
+                                        <td>${rec.attempted} / ${s.pyqs}</td>
+                                        <td>
+                                            <div style="display:flex;gap:4px;align-items:center;">
+                                                <button type="button" class="cb-xs action-btn-ghost" onclick="ComebackEngine.updateGatePyq('${s.id}','correct',1)">+✓ (${rec.correct})</button>
+                                                <button type="button" class="cb-xs action-btn-ghost danger" onclick="ComebackEngine.updateGatePyq('${s.id}','incorrect',1)">+✕ (${rec.incorrect})</button>
+                                            </div>
+                                        </td>
+                                        <td><input type="checkbox" ${rec.revised ? 'checked' : ''} onchange="ComebackEngine.updateGatePyq('${s.id}','revised',0)"></td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>GATE Mock Test Records</h3>
+                    <button type="button" class="action-btn-ghost cb-xs" onclick="App.switchView('mistakes')">Open Mistake Bank →</button>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                    <input type="text" id="cbGateMockTitle" class="form-input" style="flex:2;min-width:180px;" placeholder="Mock name (e.g. Full Mock #1)">
+                    <input type="number" id="cbGateMockScore" class="form-input" style="width:100px;" placeholder="Score">
+                    <input type="number" id="cbGateMockMax" class="form-input" style="width:100px;" value="100" placeholder="Max">
+                    <button type="button" class="btn-primary" onclick="ComebackEngine.addGateMock()">Log Mock</button>
+                </div>
+                ${(st.gateMocks || []).map(gm => `
+                    <div class="cb-deadline-row"><span><b>${this.escapeHtml(gm.title)}</b> (${gm.date})</span><span class="track-chip teal">${gm.score}/${gm.maxMarks} (${gm.accuracy}%)</span></div>
+                `).join('') || `<div class="yt-empty-state">No GATE mocks logged yet.</div>`}
+            </div>
+        `;
+    },
+
+    renderPlacementTab() {
+        const st = Store.getComebackState();
+        return `
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>Placement Hub — March 1 – May 31, 2027</h3>
+                    <span>Josh Technology Group & Three Meadows Software Pvt. Ltd.</span>
+                </div>
+                <div class="cb-pillars-grid">
+                    ${COMEBACK_PLACEMENT_TRACKS.map(tr => `
+                        <div class="cb-pillar-card">
+                            <div class="cb-pillar-top"><span>🎯 ${tr.name}</span></div>
+                            <div style="font-size:12px;color:var(--text-secondary);margin-top:4px;">${tr.detail}</div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head"><h3>Interview Preparation Tasks</h3></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                    <input type="text" id="cbPlTaskTitle" class="form-input" style="flex:2;min-width:180px;" placeholder="e.g. Solve 25 Java output MCQs">
+                    <select id="cbPlTaskCompany" class="form-input" style="width:auto;">
+                        <option>Josh Technology Group</option>
+                        <option>Three Meadows Software Pvt. Ltd.</option>
+                    </select>
+                    <select id="cbPlTaskTrack" class="form-input" style="width:auto;">
+                        ${COMEBACK_PLACEMENT_TRACKS.map(t => `<option value="${t.id}">${t.name}</option>`).join('')}
+                    </select>
+                    <button type="button" class="btn-primary" onclick="ComebackEngine.addPlacementTask()">Add Task</button>
+                </div>
+                <div class="track-checklist">
+                    ${(st.placementTasks || []).map(pt => `
+                        <label class="track-check-row ${pt.status === 'COMPLETED' ? 'is-done' : ''}">
+                            <input type="checkbox" ${pt.status === 'COMPLETED' ? 'checked' : ''} onchange="ComebackEngine.togglePlacementTask('${pt.id}')">
+                            <span><b>${this.escapeHtml(pt.title)}</b> <small style="color:var(--text-muted);">(${pt.company} · ${pt.date})</small></span>
+                        </label>
+                    `).join('') || `<div class="yt-empty-state">No placement tasks recorded yet.</div>`}
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head"><h3>Company-Style Mock Interviews</h3></div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                    <select id="cbPlMockCompany" class="form-input" style="width:auto;">
+                        <option>Josh Technology Group</option>
+                        <option>Three Meadows Software Pvt. Ltd.</option>
+                    </select>
+                    <input type="number" id="cbPlMockScore" class="form-input" style="width:90px;" placeholder="Score">
+                    <input type="number" id="cbPlMockMax" class="form-input" style="width:90px;" value="100" placeholder="Max">
+                    <input type="text" id="cbPlMockFeedback" class="form-input" style="flex:2;min-width:180px;" placeholder="Interview feedback & weak areas...">
+                    <button type="button" class="btn-primary" onclick="ComebackEngine.addPlacementMock()">Log Mock</button>
+                </div>
+                ${(st.placementMocks || []).map(pm => `
+                    <div class="cb-deadline-row">
+                        <div><b>${this.escapeHtml(pm.company)}</b> (${pm.date})<div style="font-size:12px;color:var(--text-muted);">${this.escapeHtml(pm.feedback)}</div></div>
+                        <span class="track-chip gold">${pm.score}/${pm.maxScore}</span>
+                    </div>
+                `).join('') || `<div class="yt-empty-state">No mock interviews recorded yet.</div>`}
+            </div>
+        `;
+    },
+
+    renderWebTab() {
+        return `
+            ${this.renderStageRoadmapTab(COMEBACK_WEB_STAGES, 'Web, Backend & DevOps Roadmap (9 Stages)', 'Frontend: JavaScript + React · Backend: Python + FastAPI + PostgreSQL · DevOps: Docker + CI/CD. Finish by Feb 28.')}
+            <div class="cb-impact-banner">
+                <b>Final Deliverable (Target: February 28, 2027):</b> One deployed project containing React frontend + FastAPI backend + PostgreSQL database + Docker + CI/CD pipeline.
+            </div>
+        `;
+    },
+
+    renderSysDesignTab() {
+        const st = Store.getComebackState();
+        const today = DateUtils.todayIST();
+        const todayLog = (st.sysDesignLogs || {})[today];
+        const loggedDays = Object.keys(st.sysDesignLogs || {}).length;
+
+        return `
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>Daily System Design Commitment (45–60 min from Dec 19)</h3>
+                    <span>${loggedDays} day(s) logged</span>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <input type="number" id="cbSdMinsInput" class="form-input" style="width:110px;" value="${todayLog?.minutes || 60}" min="15" max="180">
+                    <input type="text" id="cbSdNotesInput" class="form-input" style="flex:1;min-width:200px;" value="${this.escapeHtml(todayLog?.notes || '')}" placeholder="Today's LLD / HLD / AI System Design notes...">
+                    <button type="button" class="btn-primary" onclick="ComebackEngine.logSysDesignToday()">${todayLog?.completed ? 'Update Today ✓' : 'Log Today’s Session'}</button>
+                </div>
+            </div>
+            ${this.renderStageRoadmapTab(COMEBACK_SYSDESIGN_STAGES, 'System Design Roadmap (LLD + HLD + AI System Design)', '1:45–2:45 AM on free days/Sundays (60 min) and 1:45–2:30 AM on college days (45 min).')}
+        `;
+    },
+
+    renderAiMlTab() {
+        const phase2 = COMEBACK_AIML_STEPS.filter(s => s.step <= '10');
+        const phase3 = COMEBACK_AIML_STEPS.filter(s => s.step > '10');
+        const toStage = (title, items) => ({
+            id: title,
+            stage: title,
+            when: '',
+            topics: items.map(s => ({ id: s.id, name: s.name, notes: s.notes, startDate: s.startDate, targetDate: s.endDate, resourceIds: s.resourceIds }))
+        });
+        return this.renderStageRoadmapTab(
+            [toStage('Phase 2 · Steps 01–10 (Mar 1 – May 31, 2027)', phase2), toStage('Phase 3 · Steps 11–18 → AURA (Jun 2027 onward)', phase3)],
+            'AI & ML — 18-Step Roadmap → AURA',
+            'Starts March 1, 2027. Steps are never marked complete automatically just because target dates pass.'
+        );
+    },
+
+    renderStageRoadmapTab(stages, title, subtitle) {
+        const st = Store.getComebackState();
+        const topicsMap = st.topics || {};
+        const resById = {};
+        (COMEBACK_RESOURCES || []).forEach(r => { resById[r.id] = r; });
+
+        return `
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>${title}</h3>
+                    <span>${subtitle}</span>
+                </div>
+                ${(stages || []).map(stage => `
+                    <div class="cb-stage-group">
+                        <div class="cb-stage-group-head">
+                            <b>${stage.stage}</b>
+                            ${stage.when ? `<span class="track-chip gold">${stage.when}</span>` : ''}
+                        </div>
+                        <div class="cb-topic-rows">
+                            ${(stage.topics || []).map(t => {
+                                const saved = topicsMap[t.id] || {};
+                                const status = saved.status || (saved.completed ? 'COMPLETED' : 'NOT_STARTED');
+                                const links = (t.resourceIds || []).map(rid => resById[rid]).filter(Boolean);
+                                return `
+                                    <div class="cb-topic-row ${saved.completed ? 'is-done' : ''}">
+                                        <div class="cb-topic-main">
+                                            <input type="checkbox" ${saved.completed ? 'checked' : ''} onchange="ComebackEngine.toggleTopic('${t.id}')">
+                                            <div style="flex:1;min-width:0;">
+                                                <div class="cb-topic-title">${this.escapeHtml(t.name)}</div>
+                                                <div class="cb-topic-meta">
+                                                    <span>${this.escapeHtml(t.notes || '')}</span>
+                                                    <span>· ${t.startDate} → ${t.targetDate}</span>
+                                                    ${saved.completedAt ? `<span style="color:#2dd4bf;">· Done ${saved.completedAt.slice(0, 10)}</span>` : ''}
+                                                </div>
+                                                ${links.length > 0 ? `
+                                                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                                                        ${links.map(l => `<a href="${l.url}" target="_blank" rel="noopener" class="track-doc-link">▶ ${this.escapeHtml(l.title)} ↗</a>`).join('')}
+                                                    </div>
+                                                ` : ''}
+                                                <input type="text" class="form-input" style="margin-top:6px;padding:4px 8px;font-size:11.5px;" placeholder="Personal notes..." value="${this.escapeHtml(saved.notes || '')}" onchange="ComebackEngine.saveTopicNotes('${t.id}', this.value)">
+                                            </div>
+                                            <select class="status-select ${status.toLowerCase()}" onchange="ComebackEngine.setTopicStatus('${t.id}', this.value)">
+                                                <option value="NOT_STARTED" ${status === 'NOT_STARTED' ? 'selected' : ''}>Not Started</option>
+                                                <option value="IN_PROGRESS" ${status === 'IN_PROGRESS' ? 'selected' : ''}>In Progress</option>
+                                                <option value="COMPLETED" ${status === 'COMPLETED' ? 'selected' : ''}>Completed ✓</option>
+                                                <option value="REVISIT" ${status === 'REVISIT' ? 'selected' : ''}>Revisit</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    },
+
+    renderResourcesTab() {
+        const st = Store.getComebackState();
+        const cats = ['ALL', ...Array.from(new Set(COMEBACK_RESOURCES.map(r => r.category)))];
+        const list = this.resourceFilter === 'ALL' ? COMEBACK_RESOURCES : COMEBACK_RESOURCES.filter(r => r.category === this.resourceFilter);
+
+        return `
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>All 20 Master Resource Links (PDF Page 8)</h3>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        ${cats.map(c => `<button type="button" class="cb-pill-btn ${this.resourceFilter === c ? 'active' : ''}" onclick="ComebackEngine.resourceFilter='${c}';ComebackEngine.render();">${c}</button>`).join('')}
+                    </div>
+                </div>
+                <div class="cb-resources-grid">
+                    ${list.map(r => {
+                        const rState = (st.resources || {})[r.id] || { status: 'NOT_STARTED' };
+                        return `
+                            <div class="cb-resource-card">
+                                <div class="cb-res-top">
+                                    <span class="track-chip gold">#${r.num} · ${r.category}</span>
+                                    <span class="track-chip">${r.platform}</span>
+                                </div>
+                                <h4>${this.escapeHtml(r.title)}</h4>
+                                <div style="font-size:12px;color:var(--text-muted);">${r.stage} · ${this.escapeHtml(r.topic)}</div>
+                                <div class="cb-res-footer">
+                                    <a href="${r.url}" target="_blank" rel="noopener" class="btn-primary cb-xs" style="text-decoration:none;">▶ Open Resource ↗</a>
+                                    <select class="status-select ${rState.status.toLowerCase()}" onchange="ComebackEngine.setResourceStatus('${r.id}', this.value)">
+                                        <option value="NOT_STARTED" ${rState.status === 'NOT_STARTED' ? 'selected' : ''}>Not Started</option>
+                                        <option value="IN_PROGRESS" ${rState.status === 'IN_PROGRESS' ? 'selected' : ''}>In Progress</option>
+                                        <option value="COMPLETED" ${rState.status === 'COMPLETED' ? 'selected' : ''}>Completed ✓</option>
+                                    </select>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    },
+
+    renderAnalyticsTab(m) {
+        const st = Store.getComebackState();
+        const sessions = Array.isArray(st.sessions) ? st.sessions : [];
+        const totalPlannedMin = sessions.reduce((s, x) => s + Number(x.plannedMinutes || 0), 0);
+        const totalActualMin = Math.round(sessions.reduce((s, x) => s + Number(x.actualSeconds || 0), 0) / 60);
+
+        return `
+            <div class="cb-kpi-grid">
+                <div class="cb-kpi-card"><small>Completed Sessions</small><strong>${sessions.length}</strong><span>Logged study blocks</span></div>
+                <div class="cb-kpi-card"><small>Planned vs Actual</small><strong>${totalActualMin}m / ${totalPlannedMin}m</strong><span>Paused time excluded</span></div>
+                <div class="cb-kpi-card"><small>Recovery Plans</small><strong>${(st.recoveryPlans || []).length}</strong><span>Accepted/Edited/Rejected</span></div>
+                <div class="cb-kpi-card"><small>System Design Days</small><strong>${Object.keys(st.sysDesignLogs || {}).length}</strong><span>Daily 45–60m logs</span></div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head"><h3>Recent Study Block Sessions</h3></div>
+                ${sessions.length === 0 ? `<div class="yt-empty-state">No study blocks completed yet. Start a timer in the Daily Command Center to record authentic study analytics.</div>` : `
+                    <div style="overflow-x:auto;">
+                        <table class="internship-table">
+                            <thead><tr><th>Date</th><th>Block</th><th>Phase</th><th>Planned</th><th>Actual</th><th>Status</th></tr></thead>
+                            <tbody>
+                                ${sessions.slice(0, 20).map(s => `
+                                    <tr>
+                                        <td>${s.dateKey}</td>
+                                        <td>${this.escapeHtml(s.title)}</td>
+                                        <td>${s.phaseId} (${s.dayType})</td>
+                                        <td>${s.plannedMinutes}m</td>
+                                        <td>${this.formatDuration(s.actualSeconds)}</td>
+                                        <td><span class="track-chip teal">${s.status}</span></td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+            </div>
+        `;
+    },
+
+    escapeHtml(str) {
+        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    },
+    escapeJs(str) {
+        return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');
+    }
+};

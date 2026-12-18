@@ -327,6 +327,7 @@ const App = {
         const mobileViewHeading = document.getElementById('mobileViewHeading');
         const headings = {
             today: "Today's Missions",
+            comeback: "COMEBACK · Master Command Center",
             calendar: "Command Calendar",
             dsa: "Striver A2Z DSA",
             "ai-engine": "AI Study Engine",
@@ -417,6 +418,7 @@ const App = {
 
         const headings = {
             today: "Today's Missions",
+            comeback: "COMEBACK · Master Command Center",
             calendar: "2-Year Command Calendar",
             dsa: "Striver A2Z DSA Progression (C++ → Java)",
             "ai-engine": "Adaptive AI Study Engine & Tutor",
@@ -444,6 +446,12 @@ const App = {
 
     renderViewContent(viewName) {
         if (viewName === 'today') this.renderDashboard();
+        else if (viewName === 'comeback') {
+            if (typeof ComebackEngine !== 'undefined') {
+                ComebackEngine.init();
+                ComebackEngine.render();
+            }
+        }
         else if (viewName === 'calendar') CalendarEngine.render();
         else if (viewName === 'dsa') this.renderDsaView();
         else if (viewName === 'ai-engine') {
