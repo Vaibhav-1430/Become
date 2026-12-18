@@ -8,6 +8,7 @@
 const ComebackEngine = {
     activeTab: 'overview',
     selectedDate: null,
+    selectedHeatmapDate: null,
     _timerInterval: null,
     _pendingRecoveryPlan: null,
     resourceFilter: 'ALL',
@@ -98,42 +99,23 @@ const ComebackEngine = {
             }
         }
 
-        // Streak & Weekly Consistency (out of last 7 days)
-        let streak = 0;
-        const checkDt = DateUtils.parseDate(today);
-        for (let i = 0; i < 365; i++) {
-            const dStr = DateUtils.toDateStr(checkDt);
-            const hasBlock = Object.keys(st.dailyBlocks || {}).some(k => k.startsWith(dStr + '::') && st.dailyBlocks[k].status === 'COMPLETED');
-            if (activeDaysSet.has(dStr) || hasBlock) {
-                streak++;
-                checkDt.setDate(checkDt.getDate() - 1);
-            } else {
-                if (i === 0) {
-                    checkDt.setDate(checkDt.getDate() - 1);
-                    continue;
-                }
-                break;
-            }
-        }
+        // Genuine Streak & Weekly Consistency from ComebackActivity (no fake data)
+        const actStats = (typeof ComebackActivity !== 'undefined')
+            ? ComebackActivity.getStreakAndWeeklyStats(today)
+            : { currentStreak: 0, longestStreak: 0, totalActiveDays: 0, weeklyConsistencyPct: 0, weeklyActiveDays: 0, weeklyCompletedTasks: 0, weeklyPlannedTasks: 0, weeklyHours: 0, avgDailyMinutes: 0, dailyBars: [] };
 
-        let activeDaysLast7 = 0;
-        for (let i = 0; i < 7; i++) {
-            const dt = DateUtils.parseDate(today);
-            dt.setDate(dt.getDate() - i);
-            const dStr = DateUtils.toDateStr(dt);
-            const hasBlock = Object.keys(st.dailyBlocks || {}).some(k => k.startsWith(dStr + '::') && st.dailyBlocks[k].status === 'COMPLETED');
-            if (activeDaysSet.has(dStr) || hasBlock) activeDaysLast7++;
-        }
-        const weeklyConsistencyPct = Math.round((activeDaysLast7 / 7) * 100);
-
-        // Today's completion percentage
+        // Today's completion percentage (combined checklist + study blocks)
+        const todayChecklist = (typeof ComebackActivity !== 'undefined') ? ComebackActivity.getChecklistForDate(today) : [];
+        const todayDoneChecklist = todayChecklist.filter(t => t.completed).length;
         const tt = COMEBACK_TIMETABLES[dayType] || COMEBACK_TIMETABLES.free;
         const todayStudyBlocks = (tt.blocks || []).filter(b => b.isStudy);
         const todayDoneBlocks = todayStudyBlocks.filter(b => {
             const rec = (st.dailyBlocks || {})[`${today}::${b.id}`];
             return rec && rec.status === 'COMPLETED';
         }).length;
-        const todayCompletionPct = todayStudyBlocks.length > 0 ? Math.round((todayDoneBlocks / todayStudyBlocks.length) * 100) : 0;
+        const todayTotalItems = todayChecklist.length > 0 ? todayChecklist.length : todayStudyBlocks.length;
+        const todayDoneItems = todayChecklist.length > 0 ? todayDoneChecklist : todayDoneBlocks;
+        const todayCompletionPct = todayTotalItems > 0 ? Math.round((todayDoneItems / todayTotalItems) * 100) : 0;
 
         // Upcoming deadlines
         const upcomingDeadlines = allTopics
@@ -145,11 +127,12 @@ const ComebackEngine = {
             ? `${upcomingDeadlines[0].name} (${upcomingDeadlines[0].targetDate})`
             : (nextIncomplete ? nextIncomplete.name : 'AURA Capstone Complete');
 
-        // 9-Pillar Progress Breakdown (all computed from real saved data)
-        const calcTrackPct = (filterFn) => {
+        // 9-Pillar Progress Breakdown (all computed from real saved data, with completed/total counts)
+        const calcTrackStats = (filterFn) => {
             const subset = allTopics.filter(filterFn);
-            if (subset.length === 0) return 0;
-            return Math.round((subset.filter(t => t.completed).length / subset.length) * 100);
+            const total = subset.length;
+            const completed = subset.filter(t => t.completed).length;
+            return { pct: total > 0 ? Math.round((completed / total) * 100) : 0, completed, total };
         };
 
         const dsaStats = (typeof DSAEngine !== 'undefined' && DSAEngine.getStats) ? DSAEngine.getStats() : { percent: 0, solved: 0, total: 443 };
@@ -158,20 +141,27 @@ const ComebackEngine = {
         const placementPct = Math.min(100, Math.round((placementDone / placementTarget) * 100));
 
         const gatePyqAttempted = Object.values(st.gatePyqs || {}).reduce((s, r) => s + Number(r.attempted || 0), 0);
-        const gatePlanPct = calcTrackPct(t => t.trackId === 'gate');
+        const gatePlan = calcTrackStats(t => t.trackId === 'gate');
         const gatePyqPct = Math.min(100, Math.round((gatePyqAttempted / COMEBACK_GATE_TOTAL_PYQS) * 100));
-        const gatePct = gatePyqAttempted > 0 ? Math.round((gatePlanPct + gatePyqPct) / 2) : gatePlanPct;
+        const gatePct = gatePyqAttempted > 0 ? Math.round((gatePlan.pct + gatePyqPct) / 2) : gatePlan.pct;
+
+        const javaS = calcTrackStats(t => t.trackId === 'java');
+        const webS = calcTrackStats(t => t.trackId === 'web' && (t.id === 'web_1_1' || t.id === 'web_2_1'));
+        const backendS = calcTrackStats(t => t.trackId === 'web' && ['web_3_1', 'web_3_2', 'web_4_1', 'web_5_1', 'web_6_1', 'web_7_1'].includes(t.id));
+        const devopsS = calcTrackStats(t => t.trackId === 'web' && ['web_8_1', 'web_9_1', 'web_9_2'].includes(t.id));
+        const sdS = calcTrackStats(t => t.trackId === 'sysdesign');
+        const aimlS = calcTrackStats(t => t.trackId === 'aiml');
 
         const pillars = [
-            { id: 'java', name: 'Core Java', pct: calcTrackPct(t => t.trackId === 'java'), icon: '☕', tab: 'java' },
-            { id: 'web', name: 'Web Development', pct: calcTrackPct(t => t.trackId === 'web' && (t.id === 'web_1_1' || t.id === 'web_2_1')), icon: '🌐', tab: 'web' },
-            { id: 'backend', name: 'Backend Development', pct: calcTrackPct(t => t.trackId === 'web' && ['web_3_1', 'web_3_2', 'web_4_1', 'web_5_1', 'web_6_1', 'web_7_1'].includes(t.id)), icon: '⚡', tab: 'web' },
-            { id: 'devops', name: 'DevOps', pct: calcTrackPct(t => t.trackId === 'web' && ['web_8_1', 'web_9_1', 'web_9_2'].includes(t.id)), icon: '🐳', tab: 'web' },
-            { id: 'sysdesign', name: 'System Design', pct: calcTrackPct(t => t.trackId === 'sysdesign'), icon: '🏗️', tab: 'sysdesign' },
-            { id: 'dsa', name: 'DSA (Striver A2Z)', pct: dsaStats.percent || 0, icon: '🧠', view: 'dsa' },
-            { id: 'gate', name: 'GATE 2027', pct: gatePct, icon: '🎓', tab: 'gate' },
-            { id: 'aiml', name: 'AI & ML → AURA', pct: calcTrackPct(t => t.trackId === 'aiml'), icon: '🧬', tab: 'aiml' },
-            { id: 'placement', name: 'Placement Prep', pct: placementPct, icon: '🏆', tab: 'placement' }
+            { id: 'java', name: 'Core Java', pct: javaS.pct, completed: javaS.completed, total: javaS.total, icon: '☕', tab: 'java' },
+            { id: 'web', name: 'Web Development', pct: webS.pct, completed: webS.completed, total: webS.total, icon: '🌐', tab: 'web' },
+            { id: 'backend', name: 'Backend Development', pct: backendS.pct, completed: backendS.completed, total: backendS.total, icon: '⚡', tab: 'web' },
+            { id: 'devops', name: 'DevOps', pct: devopsS.pct, completed: devopsS.completed, total: devopsS.total, icon: '🐳', tab: 'web' },
+            { id: 'sysdesign', name: 'System Design', pct: sdS.pct, completed: sdS.completed, total: sdS.total, icon: '🏗️', tab: 'sysdesign' },
+            { id: 'dsa', name: 'DSA (Striver A2Z)', pct: dsaStats.percent || 0, completed: dsaStats.solved || 0, total: dsaStats.total || 443, icon: '🧠', view: 'dsa' },
+            { id: 'gate', name: 'GATE 2027', pct: gatePct, completed: gatePlan.completed, total: gatePlan.total, icon: '🎓', tab: 'gate' },
+            { id: 'aiml', name: 'AI & ML → AURA', pct: aimlS.pct, completed: aimlS.completed, total: aimlS.total, icon: '🧬', tab: 'aiml' },
+            { id: 'placement', name: 'Placement Prep', pct: placementPct, completed: placementDone, total: placementTarget, icon: '🏆', tab: 'placement' }
         ];
 
         return {
@@ -185,11 +175,14 @@ const ComebackEngine = {
             currentStageLabel,
             totalHours: Math.round((totalSeconds / 3600) * 10) / 10,
             weekHours: Math.round((weekSeconds / 3600) * 10) / 10,
-            streak,
-            weeklyConsistencyPct,
+            streak: actStats.currentStreak,
+            longestStreak: actStats.longestStreak,
+            totalActiveDays: actStats.totalActiveDays,
+            weeklyConsistencyPct: actStats.weeklyConsistencyPct,
+            actStats,
             todayCompletionPct,
-            todayDoneBlocks,
-            todayStudyBlocksCount: todayStudyBlocks.length,
+            todayDoneBlocks: todayDoneItems,
+            todayStudyBlocksCount: todayTotalItems,
             upcomingDeadlines,
             nextMilestone,
             pillars
@@ -699,6 +692,116 @@ const ComebackEngine = {
     },
 
     // =========================================================================
+    // CHECKLIST & HEATMAP INTERACTIONS
+    // =========================================================================
+    toggleChecklistTask(dateKey, taskId) {
+        if (typeof ComebackActivity !== 'undefined') {
+            ComebackActivity.toggleChecklistTask(dateKey, taskId);
+        }
+        this.render();
+    },
+
+    startChecklistTimer(dateKey, taskId) {
+        const list = ComebackActivity.getChecklistForDate(dateKey);
+        const task = list.find(t => t.id === taskId);
+        if (!task) return;
+        const st = Store.getComebackState();
+        if (st.activeTimer && (st.activeTimer.blockId !== taskId || st.activeTimer.dateKey !== dateKey)) {
+            this.pauseBlockTimer(true);
+        }
+        const refreshed = Store.getComebackState();
+        refreshed.activeTimer = {
+            dateKey,
+            blockId: taskId,
+            isChecklistTask: true,
+            title: task.title,
+            startedAtMs: Date.now(),
+            accumulatedSeconds: Number(task.actualSeconds || 0),
+            pausedSeconds: 0,
+            isPaused: false,
+            pausedAtMs: null
+        };
+        Store.setComebackState(refreshed);
+        this.ensureTimerTick();
+        this.render();
+    },
+
+    finishChecklistTimer(dateKey, taskId) {
+        const st = Store.getComebackState();
+        const t = st.activeTimer;
+        if (!t || t.dateKey !== dateKey || t.blockId !== taskId) return;
+        const elapsed = this.getActiveTimerElapsedSeconds();
+        const paused = Number(t.pausedSeconds || 0);
+        st.activeTimer = null;
+
+        // Save actual study duration on checklist task WITHOUT auto-completing it
+        const list = ComebackActivity.getChecklistForDate(dateKey);
+        const task = list.find(x => x.id === taskId);
+        if (task) {
+            task.actualSeconds = elapsed;
+            st.checklist = st.checklist || {};
+            st.checklist[dateKey] = list;
+        }
+        Store.setComebackState(st, false);
+
+        const phase = ComebackRecovery.getPhaseForDate(dateKey);
+        const dayType = ComebackRecovery.getDayTypeForDate(dateKey);
+        // Deterministic session ID prevents duplicate study sessions
+        Store.logComebackSession({
+            id: `cb_chk_${dateKey}_${taskId}`,
+            dateKey,
+            blockId: taskId,
+            phaseId: phase.id,
+            dayType,
+            title: task ? task.title : taskId,
+            plannedMinutes: task ? Number(task.estimatedMinutes || 60) : 60,
+            actualSeconds: elapsed,
+            pausedSeconds: paused,
+            status: 'LOGGED',
+            notes: task ? (task.notes || '') : '',
+            tasks: [],
+            startedAt: new Date(Date.now() - elapsed * 1000).toISOString(),
+            completedAt: new Date().toISOString()
+        });
+        if (typeof showToast === 'function') {
+            showToast(`Study duration saved (${this.formatDuration(elapsed)}). Check the box when task is complete.`, 'info');
+        }
+        this.render();
+    },
+
+    saveChecklistNote(dateKey, taskId, note) {
+        if (typeof ComebackActivity !== 'undefined') {
+            ComebackActivity.saveChecklistNote(dateKey, taskId, note);
+        }
+    },
+
+    rescheduleChecklistTask(dateKey, taskId) {
+        if (typeof ComebackActivity !== 'undefined') {
+            ComebackActivity.rescheduleChecklistTask(dateKey, taskId);
+        }
+        this.render();
+    },
+
+    selectHeatmapDate(dateStr) {
+        this.selectedHeatmapDate = this.selectedHeatmapDate === dateStr ? null : dateStr;
+        this.render();
+    },
+
+    hoverHeatmapCell(dateStr, completed, planned, studySec, level) {
+        const tip = document.getElementById('cbHeatmapTooltip');
+        if (!tip) return;
+        const hrs = Math.floor(studySec / 3600);
+        const mins = Math.round((studySec % 3600) / 60);
+        const timeText = studySec > 0
+            ? `${hrs > 0 ? `${hrs} hour${hrs > 1 ? 's' : ''} ` : ''}${mins} minute${mins !== 1 ? 's' : ''} studied`
+            : '0 minutes studied';
+        tip.innerHTML = `
+            <span><b>${DateUtils.formatDateLong(dateStr)}</b> · ${completed} task${completed !== 1 ? 's' : ''} completed · ${planned} tasks planned · ${timeText}</span>
+            <span class="track-chip gold">Level ${level}</span>
+        `;
+    },
+
+    // =========================================================================
     // MAIN RENDERER & 11 TAB VIEWS
     // =========================================================================
     render() {
@@ -800,7 +903,7 @@ const ComebackEngine = {
                 <div class="cb-kpi-card">
                     <small>Today's Completion</small>
                     <strong>${m.todayCompletionPct}%</strong>
-                    <span>${m.todayDoneBlocks}/${m.todayStudyBlocksCount} study blocks (${m.dayType})</span>
+                    <span>${m.todayDoneBlocks}/${m.todayStudyBlocksCount} tasks (${m.dayType})</span>
                 </div>
                 <div class="cb-kpi-card">
                     <small>Study Hours</small>
@@ -810,7 +913,7 @@ const ComebackEngine = {
                 <div class="cb-kpi-card">
                     <small>Streak & Consistency</small>
                     <strong>${m.streak}d streak</strong>
-                    <span>${m.weeklyConsistencyPct}% weekly consistency</span>
+                    <span>${m.weeklyConsistencyPct}% weekly · Best ${m.longestStreak}d</span>
                 </div>
                 <div class="cb-kpi-card">
                     <small>Next Milestone</small>
@@ -818,6 +921,10 @@ const ComebackEngine = {
                     <span>Stage: ${this.escapeHtml(m.currentStageLabel)}</span>
                 </div>
             </div>
+
+            ${this.renderChecklistSection(m.today)}
+
+            ${this.renderHeatmapAndWeeklySection(m)}
 
             <div class="cb-section-card">
                 <div class="cb-section-head">
@@ -832,6 +939,10 @@ const ComebackEngine = {
                                 <b>${p.pct}%</b>
                             </div>
                             <div class="track-mini-progress"><div class="track-mini-fill" style="width:${p.pct}%"></div></div>
+                            <div class="cb-pillar-sub">
+                                <span>${p.completed} completed</span>
+                                <span>${p.total} total</span>
+                            </div>
                         </div>
                     `).join('')}
                 </div>
@@ -859,6 +970,216 @@ const ComebackEngine = {
         `;
     },
 
+    renderChecklistSection(dateStr) {
+        if (typeof ComebackActivity === 'undefined') return '';
+        const list = ComebackActivity.getChecklistForDate(dateStr);
+        const st = Store.getComebackState();
+        const completedCount = list.filter(t => t.completed).length;
+        const totalCount = list.length;
+        const remainingCount = totalCount - completedCount;
+        const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+        const overdueTopics = (typeof ComebackRecovery !== 'undefined')
+            ? ComebackRecovery.getAllCanonicalTopics().filter(t => !t.completed && t.targetDate && t.targetDate < dateStr).length
+            : 0;
+        const plannedMin = list.reduce((s, t) => s + Number(t.estimatedMinutes || 0), 0);
+        const actualSec = list.reduce((s, t) => {
+            const isTimerOn = st.activeTimer && st.activeTimer.dateKey === dateStr && st.activeTimer.blockId === t.id;
+            return s + (isTimerOn ? this.getActiveTimerElapsedSeconds() : Number(t.actualSeconds || 0));
+        }, 0);
+
+        return `
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <div>
+                        <h3>TODAY'S COMEBACK CHECKLIST</h3>
+                        <span style="display:block;margin-top:2px;">Complete your commitments. One task at a time.</span>
+                    </div>
+                    <span class="track-chip gold">${dateStr}</span>
+                </div>
+
+                <div class="cb-checklist-progress-box">
+                    <div class="cb-checklist-progress-top">
+                        <b>TODAY'S PROGRESS: ${completedCount} / ${totalCount} Tasks Completed</b>
+                        <b style="color:var(--gold);">${pct}% Complete</b>
+                    </div>
+                    <div class="track-mini-progress"><div class="track-mini-fill" style="width:${pct}%"></div></div>
+                    <div class="cb-checklist-metrics-strip">
+                        <span>✅ Completed: <b>${completedCount}</b></span>
+                        <span>⏳ Remaining: <b>${remainingCount}</b></span>
+                        <span>⚠️ Overdue Roadmap: <b>${overdueTopics}</b></span>
+                        <span>🕒 Planned: <b>${Math.round(plannedMin / 60 * 10) / 10}h</b></span>
+                        <span>⏱️ Actual Studied: <b>${this.formatDuration(actualSec)}</b></span>
+                    </div>
+                </div>
+
+                <div class="cb-checklist-stack">
+                    ${list.map(t => {
+                        const isTimerOn = st.activeTimer && st.activeTimer.dateKey === dateStr && st.activeTimer.blockId === t.id;
+                        const elapsed = isTimerOn ? this.getActiveTimerElapsedSeconds() : Number(t.actualSeconds || 0);
+                        return `
+                            <div class="cb-task-card ${t.completed ? 'is-completed' : ''}">
+                                <div class="cb-task-card-top">
+                                    <input type="checkbox" class="cb-task-checkbox" ${t.completed ? 'checked' : ''} onchange="ComebackEngine.toggleChecklistTask('${dateStr}','${t.id}')">
+                                    <div class="cb-task-card-info">
+                                        <div class="cb-task-card-title">${this.escapeHtml(t.title)}</div>
+                                        <div class="cb-task-card-badges">
+                                            <span class="track-chip gold">${this.escapeHtml(t.category)}</span>
+                                            <span class="track-chip">🕒 ${this.escapeHtml(t.scheduledTime)}</span>
+                                            <span class="track-chip">~${t.estimatedMinutes}m</span>
+                                            <span class="track-chip ${t.priority === 'HIGH' ? 'warn' : ''}">${t.priority}</span>
+                                            <span class="track-chip ${t.completed ? 'teal' : ''}">${t.completed ? 'Completed' : (t.rescheduledTo ? `Rescheduled → ${t.rescheduledTo}` : 'Pending')}</span>
+                                            ${elapsed > 0 ? `<span id="cbTimerClock_${dateStr}_${t.id}" class="cb-timer-clock">${this.formatDuration(elapsed)}</span>` : ''}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="cb-task-card-actions">
+                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.toggleChecklistTask('${dateStr}','${t.id}')">
+                                        ${t.completed ? '↩ Mark Incomplete' : '✓ Mark Complete'}
+                                    </button>
+                                    ${!isTimerOn
+                                        ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.startChecklistTimer('${dateStr}','${t.id}')">▶ Start Timer</button>`
+                                        : (st.activeTimer.isPaused
+                                            ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>
+                                               <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishChecklistTimer('${dateStr}','${t.id}')">⏹ Finish Session</button>`
+                                            : `<button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>
+                                               <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishChecklistTimer('${dateStr}','${t.id}')">⏹ Finish Session</button>`)
+                                    }
+                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.rescheduleChecklistTask('${dateStr}','${t.id}')">↪ Reschedule</button>
+                                    <input type="text" class="form-input" style="flex:1;min-width:160px;padding:4px 8px;font-size:11.5px;" placeholder="Add note..." value="${this.escapeHtml(t.notes || '')}" onchange="ComebackEngine.saveChecklistNote('${dateStr}','${t.id}',this.value)">
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    },
+
+    renderHeatmapAndWeeklySection(m) {
+        if (typeof ComebackActivity === 'undefined') return '';
+        const cells = ComebackActivity.getHeatmap365Cells(m.today);
+        const wk = m.actStats || { currentStreak: 0, longestStreak: 0, totalActiveDays: 0, weeklyConsistencyPct: 0, weeklyActiveDays: 0, weeklyCompletedTasks: 0, weeklyPlannedTasks: 0, weeklyHours: 0, avgDailyMinutes: 0, dailyBars: [] };
+
+        // Compute month labels per week column (every 7 cells)
+        const monthCols = [];
+        let lastMonth = '';
+        for (let i = 0; i < cells.length; i += 7) {
+            const firstReal = cells.slice(i, i + 7).find(c => !c.isEmpty);
+            const lbl = firstReal && firstReal.monthShort !== lastMonth ? firstReal.monthShort : '';
+            if (firstReal && firstReal.monthShort !== lastMonth) lastMonth = firstReal.monthShort;
+            monthCols.push(lbl);
+        }
+
+        const dayDetail = this.selectedHeatmapDate ? ComebackActivity.getDayDetail(this.selectedHeatmapDate) : null;
+        const maxBar = Math.max(1, ...((wk.dailyBars || []).map(b => Math.max(b.completed, b.minutes > 0 ? 1 : 0))));
+
+        return `
+            <div class="cb-section-card cb-heatmap-section">
+                <div class="cb-section-head">
+                    <div>
+                        <h3>MY COMEBACK ACTIVITY</h3>
+                        <span style="display:block;margin-top:2px;">Every day you show up is a step forward. (Last 365 days)</span>
+                    </div>
+                </div>
+
+                <div class="cb-heatmap-stats-row">
+                    <div class="cb-hm-stat"><small>Current Streak</small><strong>${wk.currentStreak} days</strong></div>
+                    <div class="cb-hm-stat"><small>Longest Streak</small><strong>${wk.longestStreak} days</strong></div>
+                    <div class="cb-hm-stat"><small>Total Active Days</small><strong>${wk.totalActiveDays}</strong></div>
+                    <div class="cb-hm-stat"><small>Weekly Consistency</small><strong>${wk.weeklyConsistencyPct}%</strong></div>
+                </div>
+
+                <div class="cb-heatmap-scroll">
+                    <div class="cb-heatmap-inner">
+                        <div class="cb-heatmap-months">
+                            ${monthCols.map(mc => `<span>${mc}</span>`).join('')}
+                        </div>
+                        <div class="cb-heatmap-body">
+                            <div class="cb-heatmap-weekdays">
+                                <span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span>
+                            </div>
+                            <div class="cb-heatmap-grid">
+                                ${cells.map(c => c.isEmpty
+                                    ? `<div class="cb-hm-cell is-empty"></div>`
+                                    : `<button type="button"
+                                            class="cb-hm-cell cb-hm-lvl-${c.level} ${this.selectedHeatmapDate === c.date ? 'is-selected' : ''}"
+                                            title="${c.date}: ${c.completed} completed / ${c.planned} planned"
+                                            onmouseenter="ComebackEngine.hoverHeatmapCell('${c.date}',${c.completed},${c.planned},${c.studySeconds},${c.level})"
+                                            onclick="ComebackEngine.selectHeatmapDate('${c.date}')"></button>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="cbHeatmapTooltip" class="cb-heatmap-tooltip">
+                    <span>Hover or tap any day cell to inspect tasks completed, planned, and actual study time.</span>
+                    <span class="cb-heatmap-legend">
+                        Less
+                        <span class="cb-hm-cell cb-hm-lvl-0" style="cursor:default;"></span>
+                        <span class="cb-hm-cell cb-hm-lvl-1" style="cursor:default;"></span>
+                        <span class="cb-hm-cell cb-hm-lvl-2" style="cursor:default;"></span>
+                        <span class="cb-hm-cell cb-hm-lvl-3" style="cursor:default;"></span>
+                        <span class="cb-hm-cell cb-hm-lvl-4" style="cursor:default;"></span>
+                        More
+                    </span>
+                </div>
+
+                ${dayDetail ? `
+                    <div class="cb-day-detail-panel">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                            <b style="color:#fff;">📅 ${dayDetail.formattedDate} (${dayDetail.date})</b>
+                            <div style="display:flex;gap:8px;align-items:center;">
+                                <span class="track-chip teal">${dayDetail.completedCount} completed · ${this.formatDuration(dayDetail.studySeconds)} studied</span>
+                                <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.selectHeatmapDate('${dayDetail.date}')">Close</button>
+                            </div>
+                        </div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;font-size:12.5px;">
+                            <div>
+                                <b style="color:#2dd4bf;">Completed Tasks (${dayDetail.completedItems.length})</b>
+                                <ul style="margin:6px 0 0 16px;padding:0;color:var(--text-secondary);">
+                                    ${dayDetail.completedItems.map(it => `<li>${this.escapeHtml(it.title)}</li>`).join('') || '<li>None recorded</li>'}
+                                </ul>
+                            </div>
+                            <div>
+                                <b style="color:#f59e0b;">Missed / Pending (${dayDetail.missedTasks.length})</b>
+                                <ul style="margin:6px 0 0 16px;padding:0;color:var(--text-secondary);">
+                                    ${dayDetail.missedTasks.slice(0, 5).map(mt => `<li>${this.escapeHtml(mt.title)}</li>`).join('') || '<li>None</li>'}
+                                </ul>
+                            </div>
+                            <div>
+                                <b style="color:var(--gold);">Study Sessions & Notes (${dayDetail.sessions.length})</b>
+                                <ul style="margin:6px 0 0 16px;padding:0;color:var(--text-secondary);">
+                                    ${dayDetail.sessions.map(s => `<li>${this.escapeHtml(s.title)} — ${this.formatDuration(s.actualSeconds)}</li>`).join('') || '<li>No timed sessions</li>'}
+                                    ${dayDetail.notes.map(n => `<li>📝 ${this.escapeHtml(n)}</li>`).join('')}
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                ` : ''}
+
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
+                    <div class="cb-section-head" style="margin-bottom:6px;">
+                        <h4 style="margin:0;color:#fff;font-size:14px;">Weekly Consistency Summary (Last 7 Days)</h4>
+                        <span>${wk.weeklyActiveDays}/7 active days · ${wk.weeklyCompletedTasks}/${wk.weeklyPlannedTasks} tasks · ${wk.weeklyHours}h total · ${wk.avgDailyMinutes}m/day avg</span>
+                    </div>
+                    <div class="cb-weekly-chart">
+                        ${(wk.dailyBars || []).map(b => {
+                            const hPct = b.completed > 0 ? Math.max(16, Math.round((b.completed / maxBar) * 85)) : 5;
+                            return `
+                                <div class="cb-wk-bar-col" title="${b.date}: ${b.completed} tasks, ${b.minutes}m">
+                                    <span class="cb-wk-bar-val">${b.completed}</span>
+                                    <div class="cb-wk-bar-fill ${b.completed === 0 ? 'is-zero' : ''}" style="height:${hPct}px;"></div>
+                                    <span class="cb-wk-bar-lbl">${b.label}</span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+    },
+
     renderDailyCommand() {
         const d = this.getDate();
         const phase = ComebackRecovery.getPhaseForDate(d);
@@ -868,6 +1189,8 @@ const ComebackEngine = {
         const overrides = (st.scheduleOverrides || {})[d] || [];
 
         return `
+            ${this.renderChecklistSection(d)}
+
             <div class="cb-daily-toolbar">
                 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
                     <label style="font-size:12px;color:var(--text-muted);">Date:</label>

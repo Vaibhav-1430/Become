@@ -474,9 +474,11 @@ html, body {
 .main-wrapper {
     margin-left: 260px;
     flex: 1;
+    min-width: 0;
     min-height: 100vh;
     padding: 32px 40px 80px;
     max-width: 1400px;
+    box-sizing: border-box;
 }
 
 /* Top App Bar */
@@ -17133,4 +17135,382 @@ html, body {
     .cb-kpi-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+}
+
+/* ==========================================================================
+   COMEBACK UPGRADE: OVERFLOW FIXES, HEATMAP, WEEKLY CHART & CHECKLIST
+   ========================================================================== */
+
+#view-comeback,
+#view-comeback * {
+    box-sizing: border-box;
+}
+
+#view-comeback {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+}
+
+/* Fix flex/grid overflow on all COMEBACK containers */
+.cb-header-hero,
+.cb-kpi-grid,
+.cb-pillars-grid,
+.cb-resources-grid,
+.cb-timeline-horizontal,
+.cb-section-card,
+.cb-block-card,
+.cb-topic-row {
+    max-width: 100%;
+    min-width: 0;
+}
+
+.cb-kpi-grid > *,
+.cb-pillars-grid > *,
+.cb-resources-grid > *,
+.cb-timeline-horizontal > * {
+    min-width: 0;
+}
+
+.cb-header-actions {
+    max-width: 100%;
+}
+
+.cb-header-actions > button {
+    width: auto !important;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+}
+
+/* Desktop: wrap navigation tabs cleanly across rows (no horizontal page overflow) */
+@media (min-width: 901px) {
+    .cb-tabs-nav {
+        flex-wrap: wrap;
+        overflow-x: visible;
+    }
+}
+
+/* Mobile: self-contained horizontal scroll ONLY inside .cb-tabs-nav */
+@media (max-width: 900px) {
+    .cb-tabs-nav {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        max-width: 100%;
+        -webkit-overflow-scrolling: touch;
+    }
+    .cb-block-top,
+    .cb-topic-main {
+        flex-wrap: wrap;
+    }
+}
+
+/* 9-Pillar cards with topic counts */
+.cb-pillar-sub {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 6px;
+}
+
+/* GitHub-Style 365-Day Activity Heatmap */
+.cb-heatmap-section {
+    position: relative;
+}
+
+.cb-heatmap-stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.cb-hm-stat {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+
+.cb-hm-stat small {
+    display: block;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    font-weight: 700;
+}
+
+.cb-hm-stat strong {
+    font-size: 18px;
+    color: var(--gold, #f5c518);
+    font-weight: 800;
+}
+
+.cb-heatmap-scroll {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 8px 4px 10px 4px;
+    -webkit-overflow-scrolling: touch;
+}
+
+.cb-heatmap-inner {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: max-content;
+    margin: 0 auto;
+}
+
+.cb-heatmap-months {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 14px;
+    gap: 3px;
+    margin-left: 30px;
+    font-size: 10px;
+    color: var(--text-muted);
+    height: 14px;
+}
+
+.cb-heatmap-body {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+}
+
+.cb-heatmap-weekdays {
+    display: grid;
+    grid-template-rows: repeat(7, 12px);
+    gap: 3px;
+    width: 24px;
+    font-size: 9.5px;
+    color: var(--text-muted);
+    line-height: 12px;
+}
+
+.cb-heatmap-grid {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(7, 12px);
+    grid-auto-columns: 12px;
+    gap: 3px;
+}
+
+.cb-hm-cell {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    transition: transform 0.1s ease, border-color 0.1s ease;
+    padding: 0;
+}
+
+.cb-hm-cell:hover,
+.cb-hm-cell.is-selected {
+    transform: scale(1.2);
+    border-color: #fff;
+    z-index: 2;
+}
+
+.cb-hm-cell.is-empty {
+    background: transparent;
+    border-color: transparent;
+    cursor: default;
+    pointer-events: none;
+}
+
+/* FORGE Heatmap Levels: 0 Dark gray -> 1 Muted Gold -> 2 Medium Gold -> 3 Bright Gold -> 4 Strong Orange/Gold */
+.cb-hm-lvl-0 { background: #1a1f29; }
+.cb-hm-lvl-1 { background: #5a4618; }
+.cb-hm-lvl-2 { background: #9c761b; }
+.cb-hm-lvl-3 { background: #e5b222; }
+.cb-hm-lvl-4 { background: #f97316; box-shadow: 0 0 6px rgba(249, 115, 22, 0.45); }
+
+.cb-heatmap-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+.cb-heatmap-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.cb-heatmap-tooltip {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: rgba(15, 19, 27, 0.96);
+    border: 1px solid rgba(245, 197, 24, 0.35);
+    font-size: 12px;
+    color: var(--text-primary);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.cb-day-detail-panel {
+    margin-top: 14px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(45, 212, 191, 0.35);
+}
+
+/* Weekly Consistency Visual Bar Chart */
+.cb-weekly-chart {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+    height: 120px;
+    padding: 12px 8px 4px 8px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    margin-top: 12px;
+}
+
+.cb-wk-bar-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    justify-content: flex-end;
+}
+
+.cb-wk-bar-fill {
+    width: 100%;
+    max-width: 28px;
+    border-radius: 5px 5px 2px 2px;
+    background: linear-gradient(180deg, var(--gold, #f5c518), #f97316);
+    min-height: 4px;
+    transition: height 0.25s ease;
+}
+
+.cb-wk-bar-fill.is-zero {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.cb-wk-bar-lbl {
+    font-size: 10.5px;
+    color: var(--text-muted);
+}
+
+.cb-wk-bar-val {
+    font-size: 10px;
+    color: var(--text-secondary);
+    font-family: 'JetBrains Mono', monospace;
+}
+
+/* TODAY'S COMEBACK CHECKLIST */
+.cb-checklist-progress-box {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(245, 197, 24, 0.07);
+    border: 1px solid rgba(245, 197, 24, 0.28);
+    margin-bottom: 14px;
+}
+
+.cb-checklist-progress-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.cb-checklist-metrics-strip {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    margin-top: 8px;
+}
+
+.cb-checklist-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.cb-task-card {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.cb-task-card.is-completed {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.05);
+}
+
+.cb-task-card-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.cb-task-checkbox {
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    accent-color: var(--gold, #f5c518);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.cb-task-card-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.cb-task-card-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    word-break: break-word;
+}
+
+.cb-task-card.is-completed .cb-task-card-title {
+    text-decoration: line-through;
+    color: var(--text-muted);
+}
+
+.cb-task-card-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 5px;
+}
+
+.cb-task-card-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
 }

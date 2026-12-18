@@ -45,6 +45,7 @@ class StorageManager {
             comeback: {
                 topics: {},          // topicId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED'|'REVISIT', completed: false, completedAt: null, notes: '' }
                 resources: {},       // resId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED', notes: '' }
+                checklist: {},       // dateKey -> [ { id, blockId, title, category, ... } ]
                 dailyBlocks: {},     // `${dateKey}::${blockId}` -> { status, actualSeconds, pausedSeconds, notes, tasks: [], startedAt, completedAt, dayType, phaseId }
                 sessions: [],        // normalized session logs { id, dateKey, blockId, phaseId, dayType, title, plannedMinutes, actualSeconds, pausedSeconds, status, notes, tasks, startedAt, completedAt }
                 activeTimer: null,   // { dateKey, blockId, startedAtMs, accumulatedSeconds, isPaused, pausedAtMs, tasks: [] }
@@ -275,6 +276,7 @@ class StorageManager {
                         ...(parsed.comeback || {}),
                         topics: { ...(this.memoryState.comeback?.topics || {}), ...(parsed.comeback?.topics || {}) },
                         resources: { ...(this.memoryState.comeback?.resources || {}), ...(parsed.comeback?.resources || {}) },
+                        checklist: { ...(this.memoryState.comeback?.checklist || {}), ...(parsed.comeback?.checklist || {}) },
                         dailyBlocks: { ...(this.memoryState.comeback?.dailyBlocks || {}), ...(parsed.comeback?.dailyBlocks || {}) },
                         sessions: Array.isArray(parsed.comeback?.sessions) ? parsed.comeback.sessions : (this.memoryState.comeback?.sessions || []),
                         dayTypeOverrides: { ...(this.memoryState.comeback?.dayTypeOverrides || {}), ...(parsed.comeback?.dayTypeOverrides || {}) },
@@ -898,6 +900,7 @@ class StorageManager {
             comeback: {
                 topics: {},          // topicId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED'|'REVISIT', completed: false, completedAt: null, notes: '' }
                 resources: {},       // resId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED', notes: '' }
+                checklist: {},       // dateKey -> [ { id, blockId, title, category, ... } ]
                 dailyBlocks: {},     // `${dateKey}::${blockId}` -> { status, actualSeconds, pausedSeconds, notes, tasks: [], startedAt, completedAt, dayType, phaseId }
                 sessions: [],        // normalized session logs { id, dateKey, blockId, phaseId, dayType, title, plannedMinutes, actualSeconds, pausedSeconds, status, notes, tasks, startedAt, completedAt }
                 activeTimer: null,   // { dateKey, blockId, startedAtMs, accumulatedSeconds, isPaused, pausedAtMs, tasks: [] }
@@ -3694,6 +3697,7 @@ class StorageManager {
             comeback: {
                 topics: {},          // topicId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED'|'REVISIT', completed: false, completedAt: null, notes: '' }
                 resources: {},       // resId -> { status: 'NOT_STARTED'|'IN_PROGRESS'|'COMPLETED', notes: '' }
+                checklist: {},       // dateKey -> [ { id, blockId, title, category, ... } ]
                 dailyBlocks: {},     // `${dateKey}::${blockId}` -> { status, actualSeconds, pausedSeconds, notes, tasks: [], startedAt, completedAt, dayType, phaseId }
                 sessions: [],        // normalized session logs { id, dateKey, blockId, phaseId, dayType, title, plannedMinutes, actualSeconds, pausedSeconds, status, notes, tasks, startedAt, completedAt }
                 activeTimer: null,   // { dateKey, blockId, startedAtMs, accumulatedSeconds, isPaused, pausedAtMs, tasks: [] }
