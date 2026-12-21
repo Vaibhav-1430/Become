@@ -53,8 +53,8 @@ function getSessionSecret() {
 }
 
 function getExpectedPin() {
-    const pin = String(process.env.FORGE_ACCESS_PIN || '').trim();
-    return /^\d{4}$/.test(pin) ? pin : null;
+    const raw = String(process.env.FORGE_ACCESS_PIN || '').trim().replace(/^["']|["']$/g, '').trim();
+    return /^\d{4}$/.test(raw) ? raw : null;
 }
 
 function timingSafePinMatch(submitted, expected) {
@@ -131,7 +131,12 @@ function parseCookies(cookieHeader) {
         if (idx <= 0) return;
         const k = pair.slice(0, idx).trim();
         const v = pair.slice(idx + 1).trim();
-        if (k) out[k] = decodeURIComponent(v);
+        if (!k) return;
+        try {
+            out[k] = decodeURIComponent(v);
+        } catch {
+            out[k] = v;
+        }
     });
     return out;
 }
@@ -479,16 +484,73 @@ function normalizeVisitorId(raw) {
     return trimmed;
 }
 
+const VALID_ACTIONS = new Set(['status', 'verify-pin', 'verify-session', 'lock', 'devices', 'revoke-device']);
+
+function resolveAction(event, body) {
+    // 1. Explicit queryStringParameters.action (direct /.netlify/functions/security-gate?action=... calls)
+    const q = event.queryStringParameters || {};
+    if (q.action && VALID_ACTIONS.has(String(q.action).trim().toLowerCase())) {
+        return String(q.action).trim().toLowerCase();
+    }
+
+    // 2. Fallback: rawQuery / rawUrl (handles Netlify status=200 proxy rewrites)
+    if (event.rawQuery) {
+        try {
+            const sp = new URLSearchParams(event.rawQuery);
+            const rqAction = String(sp.get('action') || '').trim().toLowerCase();
+            if (VALID_ACTIONS.has(rqAction)) return rqAction;
+        } catch {}
+    }
+
+    const rawPathCandidates = [];
+    if (event.path) rawPathCandidates.push(String(event.path));
+    if (event.rawUrl) {
+        try {
+            const u = new URL(event.rawUrl);
+            const uAction = String(u.searchParams.get('action') || '').trim().toLowerCase();
+            if (VALID_ACTIONS.has(uAction)) return uAction;
+            rawPathCandidates.push(u.pathname);
+        } catch {}
+    }
+
+    // 3. Path suffix matching (Netlify preserves original /api/security/<action> path on status=200 rewrites)
+    for (const candidate of rawPathCandidates) {
+        const clean = candidate.replace(/\/+$/, '').toLowerCase();
+        for (const known of VALID_ACTIONS) {
+            if (clean.endsWith(`/api/security/${known}`) || clean.endsWith(`/security-gate/${known}`) || clean.endsWith(`/${known}`)) {
+                return known;
+            }
+        }
+    }
+
+    // 4. Explicit body.action fallback
+    if (body && typeof body.action === 'string') {
+        const ba = body.action.trim().toLowerCase();
+        if (VALID_ACTIONS.has(ba)) return ba;
+    }
+
+    // 5. Only default to 'status' on GET requests; never silently mask POST actions as status
+    if (event.httpMethod === 'GET') return 'status';
+    return '';
+}
+
 exports.handler = async function (event) {
     if (event.httpMethod === 'OPTIONS') {
         return { statusCode: 204, headers: makeHeaders(event), body: '' };
     }
 
     const q = event.queryStringParameters || {};
-    const action = String(q.action || 'status').trim().toLowerCase();
+    const body = event.httpMethod === 'POST' ? parseJsonBody(event) : {};
+    const action = resolveAction(event, body);
+    if (!action) {
+        return {
+            statusCode: 400,
+            headers: makeHeaders(event),
+            body: JSON.stringify({ error: 'Unknown or missing security action.' })
+        };
+    }
     const ip = getClientIp(event);
     const userAgent = event.headers['user-agent'] || event.headers['User-Agent'] || '';
-    const body = event.httpMethod === 'POST' ? parseJsonBody(event) : {};
     const cookies = parseCookies(event.headers['cookie'] || event.headers['Cookie'] || '');
     const sessionToken = cookies[COOKIE_NAME] || '';
     const existingSession = verifySessionToken(sessionToken);

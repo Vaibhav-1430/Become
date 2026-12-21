@@ -261,6 +261,68 @@ async function test(name, fnTest) {
         });
     });
 
+    await test('S17: Netlify rewrite without queryStringParameters.action resolves verify-pin from event.path', async () => {
+        _internals._rateLimitStore.clear();
+        const wrongRes = await fn.handler({
+            httpMethod: 'POST',
+            path: '/api/security/verify-pin',
+            headers: { 'x-forwarded-for': '203.0.113.55', 'x-forwarded-proto': 'https' },
+            queryStringParameters: {},
+            body: JSON.stringify({ pin: '0000', visitorId: testFp }),
+            isBase64Encoded: false
+        });
+        assert.strictEqual(wrongRes.statusCode, 401);
+        assert.strictEqual(JSON.parse(wrongRes.body).reason, 'INCORRECT_PIN');
+
+        const okRes = await fn.handler({
+            httpMethod: 'POST',
+            path: '/api/security/verify-pin',
+            headers: { 'x-forwarded-for': '203.0.113.55', 'x-forwarded-proto': 'https' },
+            queryStringParameters: {},
+            body: JSON.stringify({ pin: REAL_PIN, visitorId: testFp }),
+            isBase64Encoded: false
+        });
+        assert.strictEqual(okRes.statusCode, 200);
+        assert.strictEqual(JSON.parse(okRes.body).verified, true);
+    });
+
+    await test('S18: Resolves verify-pin from body.action when query and path lack action', async () => {
+        const res = await fn.handler({
+            httpMethod: 'POST',
+            path: '/.netlify/functions/security-gate',
+            headers: { 'x-forwarded-for': '203.0.113.56', 'x-forwarded-proto': 'https' },
+            queryStringParameters: {},
+            body: JSON.stringify({ action: 'verify-pin', pin: REAL_PIN, visitorId: testFp }),
+            isBase64Encoded: false
+        });
+        assert.strictEqual(res.statusCode, 200);
+        assert.strictEqual(JSON.parse(res.body).verified, true);
+    });
+
+    await test('S19: GET /api/security/devices without queryStringParameters resolves devices (401)', async () => {
+        const res = await fn.handler({
+            httpMethod: 'GET',
+            path: '/api/security/devices',
+            headers: { 'x-forwarded-for': '203.0.113.57' },
+            queryStringParameters: {},
+            body: '',
+            isBase64Encoded: false
+        });
+        assert.strictEqual(res.statusCode, 401);
+    });
+
+    await test('S20: POST with missing/unknown action returns 400 instead of silently running status', async () => {
+        const res = await fn.handler({
+            httpMethod: 'POST',
+            path: '/.netlify/functions/security-gate',
+            headers: { 'x-forwarded-for': '203.0.113.58' },
+            queryStringParameters: {},
+            body: JSON.stringify({ pin: '0000' }),
+            isBase64Encoded: false
+        });
+        assert.strictEqual(res.statusCode, 400);
+    });
+
     // Restore env
     if (REAL_SB_URL) process.env.NEXT_PUBLIC_SUPABASE_URL = REAL_SB_URL;
     if (REAL_SB_SRK) process.env.SUPABASE_SERVICE_ROLE_KEY = REAL_SB_SRK;

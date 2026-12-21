@@ -126,8 +126,8 @@ const ForgeSecurityGate = {
             credentials: 'include',
             cache: 'no-store'
         };
-        if (options.body && method !== 'GET') {
-            fetchOpts.body = JSON.stringify(options.body);
+        if (method !== 'GET') {
+            fetchOpts.body = JSON.stringify({ action, ...(options.body || {}) });
         }
         const url = `${this.API_BASE}/${action}${options.query || ''}`;
         const res = await fetch(url, fetchOpts);
@@ -323,8 +323,16 @@ const ForgeSecurityGate = {
                 return;
             }
 
-            this._lastErrorMessage = d.message || 'Incorrect PIN. Please try again.';
-            this.setState(this.UI_STATES.INCORRECT_PIN, this._lastErrorMessage);
+            if (d.reason === 'INCORRECT_PIN' || d.reason === 'INVALID_PIN_FORMAT' || res.status === 401 || res.status === 400) {
+                this._lastErrorMessage = d.message || 'Incorrect PIN. Please try again.';
+                this.setState(this.UI_STATES.INCORRECT_PIN, this._lastErrorMessage);
+                return;
+            }
+
+            // Never misreport server/routing errors as "Incorrect PIN"
+            this._lastServiceError = true;
+            this._lastErrorMessage = d.message || `Security verification error (HTTP ${res.status}). Please retry.`;
+            this.setState(this.UI_STATES.PIN_REQUIRED, this._lastErrorMessage);
         } catch (err) {
             console.warn('[ForgeSecurityGate] PIN verification request failed:', err?.message || err);
             this._lastServiceError = true;
