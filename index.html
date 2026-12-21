@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="forge-security-locked">
 
 <!-- ==========================================================================
      AUTHENTICATION WALL & LOGIN/SIGNUP MODAL
@@ -409,9 +409,17 @@
                     </button>
                 </div>
 
-                <!-- Utility Section -->
+                <!-- Security & Utility Section -->
                 <div class="sidebar-utility-section">
-                    <div class="sidebar-section-label">UTILITIES</div>
+                    <div class="sidebar-section-label">SECURITY & UTILITIES</div>
+                    <button class="action-btn-ghost" type="button" onclick="if(typeof ForgeSecurityGate!=='undefined') ForgeSecurityGate.openDevicesModal()">
+                        <span>🛡️</span>
+                        <span>Trusted Devices</span>
+                    </button>
+                    <button class="action-btn-ghost" type="button" onclick="if(typeof ForgeSecurityGate!=='undefined') ForgeSecurityGate.lock(true)">
+                        <span>🔒</span>
+                        <span>Lock FORGE</span>
+                    </button>
                     <button class="action-btn-ghost" id="exportBackupBtn">
                         <span>⬇</span>
                         <span>Export Backup (JSON)</span>
@@ -2175,6 +2183,8 @@
 <script src="js/gym-export.js"></script>
 <script src="js/gym.js"></script>
 <script src="js/nutrition.js"></script>
+<script src="js/vendor/fingerprintjs.min.js"></script>
+<script src="js/security-gate.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

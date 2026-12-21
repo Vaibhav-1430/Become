@@ -411,17 +411,31 @@ const SupabaseService = {
             results.gateAttempts = gateAttemptsRes?.data || [];
             results.gateTopicProgress = gateTopicProgressRes?.data || [];
 
-            // Safe fetch for COMEBACK tables (graceful if migration not yet applied)
+            // Safe fetch for COMEBACK tables (explicitly surface errors since supabase-js v2 does not throw)
             try {
                 const [cbStateRes, cbSessRes] = await Promise.all([
                     this.client.from('comeback_command_state').select('*').eq('user_id', userId).maybeSingle(),
                     this.client.from('comeback_study_sessions').select('*').eq('user_id', userId).order('date_key', { ascending: false })
                 ]);
-                results.comebackState = cbStateRes?.data || null;
-                results.comebackSessions = cbSessRes?.data || [];
+                if (cbStateRes?.error) {
+                    console.warn('[SupabaseService] comeback_command_state load error:', cbStateRes.error.message);
+                    results.comebackStateError = cbStateRes.error.message;
+                    results.comebackState = null;
+                } else {
+                    results.comebackState = cbStateRes?.data || null;
+                }
+                if (cbSessRes?.error) {
+                    console.warn('[SupabaseService] comeback_study_sessions load error:', cbSessRes.error.message);
+                    results.comebackSessionsError = cbSessRes.error.message;
+                    results.comebackSessions = [];
+                } else {
+                    results.comebackSessions = cbSessRes?.data || [];
+                }
             } catch (cbErr) {
+                console.warn('[SupabaseService] COMEBACK fetch exception:', cbErr.message);
                 results.comebackState = null;
                 results.comebackSessions = [];
+                results.comebackStateError = cbErr.message;
             }
 
             // Relational queries for Workout Sessions (exercises & sets)

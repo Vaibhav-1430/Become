@@ -135,6 +135,10 @@ const AuthController = {
         try {
             await SupabaseService.signIn(email, password);
             this.showMessage('Signed in successfully! Loading your FORGE workspace...', 'success');
+            if (typeof ForgeSecurityGate !== 'undefined') {
+                const ok = await ForgeSecurityGate.checkServerStatus('global');
+                if (!ok) ForgeSecurityGate.setVisualLocked(true, 'global');
+            }
             setTimeout(() => {
                 this.hideAuthWall();
             }, 600);
@@ -311,6 +315,12 @@ const AuthController = {
                 <button class="dropdown-item" onclick="AuthController.triggerMigrationModal()">
                     <span>☁️</span> Cloud Sync & Migration
                 </button>
+                <button class="dropdown-item" onclick="document.getElementById('userDropdownMenu').style.display='none'; if(typeof ForgeSecurityGate!=='undefined') ForgeSecurityGate.openDevicesModal()">
+                    <span>🛡️</span> Trusted Devices
+                </button>
+                <button class="dropdown-item" onclick="document.getElementById('userDropdownMenu').style.display='none'; if(typeof ForgeSecurityGate!=='undefined') ForgeSecurityGate.lock(true)">
+                    <span>🔒</span> Lock FORGE
+                </button>
                 <div class="dropdown-divider"></div>
                 <button class="dropdown-item danger" onclick="AuthController.signOut()">
                     <span>🚪</span> Sign Out
@@ -363,6 +373,9 @@ const AuthController = {
             console.error('Sign out error:', e);
         }
         localStorage.removeItem('studyos_cloud_synced');
+        if (typeof ForgeSecurityGate !== 'undefined') {
+            await ForgeSecurityGate.lock(false);
+        }
         this.handleUserSignedOut();
     },
 

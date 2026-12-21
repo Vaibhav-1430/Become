@@ -11,7 +11,10 @@ const ComebackEngine = {
     selectedHeatmapDate: null,
     _timerInterval: null,
     _pendingRecoveryPlan: null,
+    _editingTaskId: null,
+    _reschedulingTaskId: null,
     resourceFilter: 'ALL',
+    UI_STATE_KEY: 'forge_comeback_ui_state',
 
     TABS: [
         { id: 'overview', label: 'Overview', icon: '⚡' },
@@ -20,14 +23,50 @@ const ComebackEngine = {
         { id: 'gate', label: 'GATE 2027', icon: '🎓' },
         { id: 'placement', label: 'Placement Hub', icon: '🏆' },
         { id: 'java', label: 'Core Java', icon: '☕' },
-        { id: 'web', label: 'Web & Backend', icon: '💻' },
+        { id: 'web', label: 'Web Development', icon: '🌐' },
+        { id: 'backend', label: 'Backend Development', icon: '⚡' },
+        { id: 'devops', label: 'DevOps', icon: '🐳' },
         { id: 'sysdesign', label: 'System Design', icon: '🏗️' },
         { id: 'aiml', label: 'AI & ML → AURA', icon: '🧬' },
         { id: 'resources', label: 'Resources', icon: '📚' },
         { id: 'analytics', label: 'Analytics', icon: '📊' }
     ],
 
+    _loadUiState() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            const raw = localStorage.getItem(this.UI_STATE_KEY);
+            if (!raw) return;
+            const saved = JSON.parse(raw);
+            if (saved && saved.activeTab && this.TABS.some(t => t.id === saved.activeTab)) {
+                this.activeTab = saved.activeTab;
+            }
+            if (saved && typeof saved.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.selectedDate)) {
+                this.selectedDate = saved.selectedDate;
+            }
+            if (saved && typeof saved.resourceFilter === 'string') {
+                this.resourceFilter = saved.resourceFilter;
+            }
+        } catch (e) {
+            // Ignore corrupt UI state preference
+        }
+    },
+
+    _saveUiState() {
+        try {
+            if (typeof localStorage === 'undefined') return;
+            localStorage.setItem(this.UI_STATE_KEY, JSON.stringify({
+                activeTab: this.activeTab,
+                selectedDate: this.selectedDate,
+                resourceFilter: this.resourceFilter
+            }));
+        } catch (e) {
+            // Ignore storage quota errors for UI prefs
+        }
+    },
+
     init() {
+        this._loadUiState();
         if (!this.selectedDate) {
             this.selectedDate = DateUtils.todayIST();
         }
@@ -40,13 +79,32 @@ const ComebackEngine = {
     },
 
     switchTab(tabId) {
+        if (!this.TABS.some(t => t.id === tabId)) return;
+        if (typeof ForgeSecurityGate !== 'undefined' && !ForgeSecurityGate.isComebackUnlocked) {
+            ForgeSecurityGate.ensureComebackAccess().then((allowed) => {
+                if (allowed) {
+                    this.activeTab = tabId;
+                    this._editingTaskId = null;
+                    this._reschedulingTaskId = null;
+                    this._saveUiState();
+                    this.render();
+                }
+            });
+            return;
+        }
         this.activeTab = tabId;
+        this._editingTaskId = null;
+        this._reschedulingTaskId = null;
+        this._saveUiState();
         this.render();
     },
 
     setDate(dateStr) {
         if (!dateStr) return;
         this.selectedDate = dateStr;
+        this._editingTaskId = null;
+        this._reschedulingTaskId = null;
+        this._saveUiState();
         this.render();
     },
 
@@ -90,12 +148,18 @@ const ComebackEngine = {
             }
         });
 
-        // Include live active timer elapsed time
+        // Include live active timer elapsed DELTA (avoid double-counting already logged session seconds)
         const activeElapsed = this.getActiveTimerElapsedSeconds();
         if (st.activeTimer && activeElapsed > 0) {
-            totalSeconds += activeElapsed;
+            const matchId = st.activeTimer.isChecklistTask
+                ? `cb_chk_${st.activeTimer.dateKey}_${st.activeTimer.blockId}`
+                : `cb_${st.activeTimer.dateKey}_${st.activeTimer.blockId}`;
+            const existingSess = sessions.find(s => s.id === matchId);
+            const alreadyCounted = existingSess ? Number(existingSess.actualSeconds || 0) : 0;
+            const deltaSec = Math.max(0, activeElapsed - alreadyCounted);
+            totalSeconds += deltaSec;
             if (st.activeTimer.dateKey >= weekStartStr && st.activeTimer.dateKey <= today) {
-                weekSeconds += activeElapsed;
+                weekSeconds += deltaSec;
             }
         }
 
@@ -155,8 +219,8 @@ const ComebackEngine = {
         const pillars = [
             { id: 'java', name: 'Core Java', pct: javaS.pct, completed: javaS.completed, total: javaS.total, icon: '☕', tab: 'java' },
             { id: 'web', name: 'Web Development', pct: webS.pct, completed: webS.completed, total: webS.total, icon: '🌐', tab: 'web' },
-            { id: 'backend', name: 'Backend Development', pct: backendS.pct, completed: backendS.completed, total: backendS.total, icon: '⚡', tab: 'web' },
-            { id: 'devops', name: 'DevOps', pct: devopsS.pct, completed: devopsS.completed, total: devopsS.total, icon: '🐳', tab: 'web' },
+            { id: 'backend', name: 'Backend Development', pct: backendS.pct, completed: backendS.completed, total: backendS.total, icon: '⚡', tab: 'backend' },
+            { id: 'devops', name: 'DevOps', pct: devopsS.pct, completed: devopsS.completed, total: devopsS.total, icon: '🐳', tab: 'devops' },
             { id: 'sysdesign', name: 'System Design', pct: sdS.pct, completed: sdS.completed, total: sdS.total, icon: '🏗️', tab: 'sysdesign' },
             { id: 'dsa', name: 'DSA (Striver A2Z)', pct: dsaStats.percent || 0, completed: dsaStats.solved || 0, total: dsaStats.total || 443, icon: '🧠', view: 'dsa' },
             { id: 'gate', name: 'GATE 2027', pct: gatePct, completed: gatePlan.completed, total: gatePlan.total, icon: '🎓', tab: 'gate' },
@@ -203,6 +267,9 @@ const ComebackEngine = {
             status: nextCompleted ? 'COMPLETED' : 'NOT_STARTED',
             completedAt: nextCompleted ? new Date().toISOString() : null
         };
+        if (typeof ComebackActivity !== 'undefined' && ComebackActivity.syncLinkedTopicToChecklist) {
+            ComebackActivity.syncLinkedTopicToChecklist(topicId, nextCompleted);
+        }
         Store.setComebackState(st);
         this.render();
     },
@@ -218,6 +285,9 @@ const ComebackEngine = {
             completed,
             completedAt: completed ? (prev.completedAt || new Date().toISOString()) : null
         };
+        if (typeof ComebackActivity !== 'undefined' && ComebackActivity.syncLinkedTopicToChecklist) {
+            ComebackActivity.syncLinkedTopicToChecklist(topicId, completed);
+        }
         Store.setComebackState(st);
         this.render();
     },
@@ -277,8 +347,15 @@ const ComebackEngine = {
         return `${pad(h)}:${pad(m)}:${pad(rem)}`;
     },
 
-    startBlockTimer(dateKey, blockId) {
+    startBlockTimer(dateKey, blockId, title = null) {
         const st = Store.getComebackState();
+        // Prevent double-starting the exact same already-running timer
+        if (st.activeTimer && !st.activeTimer.isChecklistTask && st.activeTimer.dateKey === dateKey && st.activeTimer.blockId === blockId) {
+            if (st.activeTimer.isPaused) {
+                this.resumeBlockTimer();
+            }
+            return;
+        }
         // If another timer is running, pause it first and save its elapsed seconds
         if (st.activeTimer && (st.activeTimer.blockId !== blockId || st.activeTimer.dateKey !== dateKey)) {
             this.pauseBlockTimer(true);
@@ -289,6 +366,8 @@ const ComebackEngine = {
         refreshed.activeTimer = {
             dateKey,
             blockId,
+            isChecklistTask: false,
+            title: title || existingRec.title || blockId,
             startedAtMs: Date.now(),
             accumulatedSeconds: Number(existingRec.actualSeconds || 0),
             pausedSeconds: Number(existingRec.pausedSeconds || 0),
@@ -316,9 +395,20 @@ const ComebackEngine = {
         t.pausedAtMs = Date.now();
         t.startedAtMs = null;
 
-        const key = `${t.dateKey}::${t.blockId}`;
-        st.dailyBlocks = st.dailyBlocks || {};
-        st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), actualSeconds: t.accumulatedSeconds, status: 'PAUSED' };
+        if (t.isChecklistTask) {
+            const list = (typeof ComebackActivity !== 'undefined') ? ComebackActivity.getChecklistForDate(t.dateKey) : [];
+            const task = list.find(x => x.id === t.blockId);
+            if (task) {
+                task.actualSeconds = t.accumulatedSeconds;
+                task.pausedSeconds = Number(t.pausedSeconds || 0);
+                st.checklist = st.checklist || {};
+                st.checklist[t.dateKey] = list;
+            }
+        } else {
+            const key = `${t.dateKey}::${t.blockId}`;
+            st.dailyBlocks = st.dailyBlocks || {};
+            st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), actualSeconds: t.accumulatedSeconds, status: 'PAUSED' };
+        }
         Store.setComebackState(st);
         if (!silent) this.render();
     },
@@ -333,10 +423,79 @@ const ComebackEngine = {
         t.pausedAtMs = null;
         t.startedAtMs = Date.now();
 
-        const key = `${t.dateKey}::${t.blockId}`;
-        st.dailyBlocks = st.dailyBlocks || {};
-        st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), pausedSeconds: t.pausedSeconds, status: 'IN_PROGRESS' };
+        if (t.isChecklistTask) {
+            const list = (typeof ComebackActivity !== 'undefined') ? ComebackActivity.getChecklistForDate(t.dateKey) : [];
+            const task = list.find(x => x.id === t.blockId);
+            if (task) {
+                task.pausedSeconds = t.pausedSeconds;
+                st.checklist = st.checklist || {};
+                st.checklist[t.dateKey] = list;
+            }
+        } else {
+            const key = `${t.dateKey}::${t.blockId}`;
+            st.dailyBlocks = st.dailyBlocks || {};
+            st.dailyBlocks[key] = { ...(st.dailyBlocks[key] || {}), pausedSeconds: t.pausedSeconds, status: 'IN_PROGRESS' };
+        }
         Store.setComebackState(st);
+        this.render();
+    },
+
+    cancelActiveTimer() {
+        const st = Store.getComebackState();
+        const t = st.activeTimer;
+        if (!t) return;
+        if (!t.isChecklistTask) {
+            const key = `${t.dateKey}::${t.blockId}`;
+            if (st.dailyBlocks && st.dailyBlocks[key] && st.dailyBlocks[key].status === 'IN_PROGRESS') {
+                st.dailyBlocks[key].status = st.dailyBlocks[key].actualSeconds > 0 ? 'PAUSED' : 'NOT_STARTED';
+            }
+        }
+        st.activeTimer = null;
+        Store.setComebackState(st);
+        if (typeof showToast === 'function') showToast('Active timer cancelled (session not saved)', 'info');
+        this.render();
+    },
+
+    finishBlockTimer(dateKey, blockId, plannedMinutes, title) {
+        const st = Store.getComebackState();
+        const t = st.activeTimer;
+        if (!t || t.isChecklistTask || t.dateKey !== dateKey || t.blockId !== blockId) return;
+        const elapsed = this.getActiveTimerElapsedSeconds();
+        const paused = Number(t.pausedSeconds || 0);
+        st.activeTimer = null;
+
+        const key = `${dateKey}::${blockId}`;
+        const prevRec = (st.dailyBlocks || {})[key] || {};
+        st.dailyBlocks = st.dailyBlocks || {};
+        st.dailyBlocks[key] = {
+            ...prevRec,
+            status: prevRec.status === 'COMPLETED' ? 'COMPLETED' : 'PAUSED',
+            actualSeconds: elapsed,
+            pausedSeconds: paused
+        };
+        Store.setComebackState(st, false);
+
+        const phase = ComebackRecovery.getPhaseForDate(dateKey);
+        const dayType = ComebackRecovery.getDayTypeForDate(dateKey);
+        Store.logComebackSession({
+            id: `cb_${dateKey}_${blockId}`,
+            dateKey,
+            blockId,
+            phaseId: phase.id,
+            dayType,
+            title: title || t.title || blockId,
+            plannedMinutes: Number(plannedMinutes || 0),
+            actualSeconds: elapsed,
+            pausedSeconds: paused,
+            status: 'LOGGED',
+            notes: prevRec.notes || '',
+            tasks: prevRec.tasks || [],
+            startedAt: prevRec.startedAt || new Date(Date.now() - elapsed * 1000).toISOString(),
+            completedAt: new Date().toISOString()
+        });
+        if (typeof showToast === 'function') {
+            showToast(`Study duration saved (${this.formatDuration(elapsed)}). Click Complete when finished.`, 'info');
+        }
         this.render();
     },
 
@@ -706,6 +865,13 @@ const ComebackEngine = {
         const task = list.find(t => t.id === taskId);
         if (!task) return;
         const st = Store.getComebackState();
+        // Prevent double-starting the exact same already-running timer
+        if (st.activeTimer && st.activeTimer.isChecklistTask && st.activeTimer.dateKey === dateKey && st.activeTimer.blockId === taskId) {
+            if (st.activeTimer.isPaused) {
+                this.resumeBlockTimer();
+            }
+            return;
+        }
         if (st.activeTimer && (st.activeTimer.blockId !== taskId || st.activeTimer.dateKey !== dateKey)) {
             this.pauseBlockTimer(true);
         }
@@ -717,12 +883,85 @@ const ComebackEngine = {
             title: task.title,
             startedAtMs: Date.now(),
             accumulatedSeconds: Number(task.actualSeconds || 0),
-            pausedSeconds: 0,
+            pausedSeconds: Number(task.pausedSeconds || 0),
             isPaused: false,
             pausedAtMs: null
         };
         Store.setComebackState(refreshed);
         this.ensureTimerTick();
+        this.render();
+    },
+
+    addCustomChecklistTask(dateKey) {
+        const title = (document.getElementById(`cbNewTaskTitle_${dateKey}`)?.value || '').trim();
+        if (!title) {
+            if (typeof showToast === 'function') showToast('Please enter a task title', 'warning');
+            return;
+        }
+        const category = document.getElementById(`cbNewTaskCat_${dateKey}`)?.value || 'Custom';
+        const priority = document.getElementById(`cbNewTaskPrio_${dateKey}`)?.value || 'MEDIUM';
+        const estimatedMinutes = parseInt(document.getElementById(`cbNewTaskMins_${dateKey}`)?.value || '45', 10);
+        const scheduledTime = (document.getElementById(`cbNewTaskTime_${dateKey}`)?.value || 'Flexible').trim();
+        ComebackActivity.addCustomChecklistTask(dateKey, { title, category, priority, estimatedMinutes, scheduledTime });
+        if (typeof showToast === 'function') showToast('Custom task added', 'success');
+        this.render();
+    },
+
+    startEditChecklistTask(taskId) {
+        this._editingTaskId = taskId;
+        this._reschedulingTaskId = null;
+        this.render();
+    },
+
+    cancelEditChecklistTask() {
+        this._editingTaskId = null;
+        this.render();
+    },
+
+    saveEditChecklistTask(dateKey, taskId) {
+        const title = (document.getElementById(`cbEditTitle_${taskId}`)?.value || '').trim();
+        const category = (document.getElementById(`cbEditCat_${taskId}`)?.value || '').trim();
+        const priority = document.getElementById(`cbEditPrio_${taskId}`)?.value || 'MEDIUM';
+        const estimatedMinutes = parseInt(document.getElementById(`cbEditMins_${taskId}`)?.value || '45', 10);
+        const scheduledTime = (document.getElementById(`cbEditTime_${taskId}`)?.value || '').trim();
+        if (!title) {
+            if (typeof showToast === 'function') showToast('Task title cannot be empty', 'warning');
+            return;
+        }
+        ComebackActivity.updateChecklistTask(dateKey, taskId, { title, category, priority, estimatedMinutes, scheduledTime });
+        this._editingTaskId = null;
+        if (typeof showToast === 'function') showToast('Task updated', 'success');
+        this.render();
+    },
+
+    deleteChecklistTask(dateKey, taskId) {
+        if (typeof confirm === 'function' && !confirm('Delete this task from your checklist?')) return;
+        ComebackActivity.deleteChecklistTask(dateKey, taskId);
+        if (this._editingTaskId === taskId) this._editingTaskId = null;
+        if (this._reschedulingTaskId === taskId) this._reschedulingTaskId = null;
+        if (typeof showToast === 'function') showToast('Task deleted', 'info');
+        this.render();
+    },
+
+    openRescheduleChecklistTask(taskId) {
+        this._reschedulingTaskId = this._reschedulingTaskId === taskId ? null : taskId;
+        this._editingTaskId = null;
+        this.render();
+    },
+
+    cancelRescheduleChecklistTask() {
+        this._reschedulingTaskId = null;
+        this.render();
+    },
+
+    confirmRescheduleChecklistTask(dateKey, taskId) {
+        const targetDate = document.getElementById(`cbReschedDate_${taskId}`)?.value || null;
+        if (!targetDate || targetDate === dateKey) {
+            if (typeof showToast === 'function') showToast('Choose a different target date', 'warning');
+            return;
+        }
+        ComebackActivity.rescheduleChecklistTask(dateKey, taskId, targetDate);
+        this._reschedulingTaskId = null;
         this.render();
     },
 
@@ -807,6 +1046,10 @@ const ComebackEngine = {
     render() {
         const container = document.getElementById('view-comeback');
         if (!container) return;
+        if (typeof ForgeSecurityGate !== 'undefined' && !ForgeSecurityGate.isComebackUnlocked) {
+            // Preserve state completely — do not render private COMEBACK content while locked
+            return;
+        }
 
         const m = this.getMetrics();
         const st = Store.getComebackState();
@@ -831,17 +1074,29 @@ const ComebackEngine = {
 
         const activeTimerBanner = st.activeTimer ? `
             <div class="cb-active-timer-bar">
-                <span>⏱️ Active Study Block: <b>${this.escapeHtml(st.activeTimer.blockId)}</b> (${st.activeTimer.dateKey})</span>
+                <span>⏱️ Active Study: <b>${this.escapeHtml(st.activeTimer.title || st.activeTimer.blockId)}</b> (${st.activeTimer.dateKey})</span>
                 <span id="cbActiveTimerBannerClock" class="cb-timer-clock">${this.formatDuration(this.getActiveTimerElapsedSeconds())}</span>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     ${st.activeTimer.isPaused
                         ? `<button type="button" class="btn-primary" style="padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>`
                         : `<button type="button" class="action-btn-ghost" style="width:auto;padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>`
                     }
+                    <button type="button" class="action-btn-ghost danger" style="width:auto;padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.cancelActiveTimer()">✕ Cancel</button>
                     <button type="button" class="action-btn-ghost" style="width:auto;padding:4px 10px;font-size:11.5px;" onclick="ComebackEngine.switchTab('daily')">Open Block →</button>
                 </div>
             </div>
         ` : '';
+
+        // Surface offline / sync errors transparently while keeping local data safe
+        let syncBanner = '';
+        if (typeof SyncEngine !== 'undefined' && typeof SyncEngine.getSyncStatus === 'function') {
+            const syncInfo = SyncEngine.getSyncStatus();
+            if (!syncInfo.isOnline || syncInfo.status === 'OFFLINE') {
+                syncBanner = `<div class="cb-impact-banner" style="border-color:rgba(245,158,11,0.45);"><b>Offline Mode:</b> Changes are saved locally and queued (${syncInfo.pendingCount} pending) for automatic sync when you reconnect.</div>`;
+            } else if (syncInfo.status === 'ERROR') {
+                syncBanner = `<div class="cb-impact-banner" style="border-color:rgba(239,68,68,0.45);"><b>Cloud Sync Issue:</b> Supabase sync encountered an error. Your local changes are preserved (${syncInfo.pendingCount} queued).</div>`;
+            }
+        }
 
         let tabContent = '';
         if (this.activeTab === 'overview') tabContent = this.renderOverview(m);
@@ -850,7 +1105,9 @@ const ComebackEngine = {
         else if (this.activeTab === 'gate') tabContent = this.renderGateTab();
         else if (this.activeTab === 'placement') tabContent = this.renderPlacementTab();
         else if (this.activeTab === 'java') tabContent = this.renderStageRoadmapTab(COMEBACK_JAVA_STAGES, 'Core Java — Zero to Placement (8 Stages)', 'Target: March 2027 campus placements — Josh Technology Group & Three Meadows Software Pvt. Ltd.');
-        else if (this.activeTab === 'web') tabContent = this.renderWebTab();
+        else if (this.activeTab === 'web') tabContent = this.renderWebOnlyTab();
+        else if (this.activeTab === 'backend') tabContent = this.renderBackendTab();
+        else if (this.activeTab === 'devops') tabContent = this.renderDevopsTab();
         else if (this.activeTab === 'sysdesign') tabContent = this.renderSysDesignTab();
         else if (this.activeTab === 'aiml') tabContent = this.renderAiMlTab();
         else if (this.activeTab === 'resources') tabContent = this.renderResourcesTab();
@@ -869,6 +1126,7 @@ const ComebackEngine = {
                 </div>
             </div>
 
+            ${syncBanner}
             ${jan10Banner}
             ${activeTimerBanner}
 
@@ -1012,40 +1270,88 @@ const ComebackEngine = {
                     </div>
                 </div>
 
+                <div class="cb-checklist-add-bar">
+                    <input type="text" id="cbNewTaskTitle_${dateStr}" class="form-input" style="flex:2;min-width:180px;padding:6px 10px;font-size:12.5px;" placeholder="Add custom task for ${dateStr}...">
+                    <input type="text" id="cbNewTaskCat_${dateStr}" class="form-input" style="width:115px;padding:6px 8px;font-size:12px;" value="Custom" placeholder="Category">
+                    <select id="cbNewTaskPrio_${dateStr}" class="form-input" style="width:95px;padding:6px 6px;font-size:12px;">
+                        <option value="HIGH">HIGH</option>
+                        <option value="MEDIUM" selected>MEDIUM</option>
+                        <option value="LOW">LOW</option>
+                    </select>
+                    <input type="number" id="cbNewTaskMins_${dateStr}" class="form-input" style="width:74px;padding:6px 6px;font-size:12px;" value="45" min="5" max="480" title="Estimated minutes">
+                    <input type="text" id="cbNewTaskTime_${dateStr}" class="form-input" style="width:115px;padding:6px 8px;font-size:12px;" value="Flexible" placeholder="Time slot">
+                    <button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.addCustomChecklistTask('${dateStr}')">＋ Add Task</button>
+                </div>
+
                 <div class="cb-checklist-stack">
-                    ${list.map(t => {
+                    ${list.length === 0 ? `<div class="yt-empty-state">No tasks scheduled for ${dateStr}. Add a custom task above.</div>` : list.map(t => {
                         const isTimerOn = st.activeTimer && st.activeTimer.dateKey === dateStr && st.activeTimer.blockId === t.id;
                         const elapsed = isTimerOn ? this.getActiveTimerElapsedSeconds() : Number(t.actualSeconds || 0);
+                        const isEditing = this._editingTaskId === t.id;
+                        const isRescheduling = this._reschedulingTaskId === t.id;
+                        const defaultTomorrow = (() => {
+                            const dt = DateUtils.parseDate(dateStr);
+                            dt.setDate(dt.getDate() + 1);
+                            return DateUtils.toDateStr(dt);
+                        })();
                         return `
                             <div class="cb-task-card ${t.completed ? 'is-completed' : ''}">
-                                <div class="cb-task-card-top">
-                                    <input type="checkbox" class="cb-task-checkbox" ${t.completed ? 'checked' : ''} onchange="ComebackEngine.toggleChecklistTask('${dateStr}','${t.id}')">
-                                    <div class="cb-task-card-info">
-                                        <div class="cb-task-card-title">${this.escapeHtml(t.title)}</div>
-                                        <div class="cb-task-card-badges">
-                                            <span class="track-chip gold">${this.escapeHtml(t.category)}</span>
-                                            <span class="track-chip">🕒 ${this.escapeHtml(t.scheduledTime)}</span>
-                                            <span class="track-chip">~${t.estimatedMinutes}m</span>
-                                            <span class="track-chip ${t.priority === 'HIGH' ? 'warn' : ''}">${t.priority}</span>
-                                            <span class="track-chip ${t.completed ? 'teal' : ''}">${t.completed ? 'Completed' : (t.rescheduledTo ? `Rescheduled → ${t.rescheduledTo}` : 'Pending')}</span>
-                                            ${elapsed > 0 ? `<span id="cbTimerClock_${dateStr}_${t.id}" class="cb-timer-clock">${this.formatDuration(elapsed)}</span>` : ''}
+                                ${isEditing ? `
+                                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+                                        <input type="text" id="cbEditTitle_${t.id}" class="form-input" style="flex:2;min-width:180px;padding:5px 8px;font-size:12.5px;" value="${this.escapeHtml(t.title)}">
+                                        <input type="text" id="cbEditCat_${t.id}" class="form-input" style="width:115px;padding:5px 8px;font-size:12px;" value="${this.escapeHtml(t.category)}">
+                                        <select id="cbEditPrio_${t.id}" class="form-input" style="width:95px;padding:5px 6px;font-size:12px;">
+                                            <option value="HIGH" ${t.priority === 'HIGH' ? 'selected' : ''}>HIGH</option>
+                                            <option value="MEDIUM" ${t.priority === 'MEDIUM' ? 'selected' : ''}>MEDIUM</option>
+                                            <option value="LOW" ${t.priority === 'LOW' ? 'selected' : ''}>LOW</option>
+                                        </select>
+                                        <input type="number" id="cbEditMins_${t.id}" class="form-input" style="width:74px;padding:5px 6px;font-size:12px;" value="${t.estimatedMinutes}" min="5" max="480">
+                                        <input type="text" id="cbEditTime_${t.id}" class="form-input" style="width:115px;padding:5px 8px;font-size:12px;" value="${this.escapeHtml(t.scheduledTime)}">
+                                        <button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.saveEditChecklistTask('${dateStr}','${this.escapeJs(t.id)}')">Save</button>
+                                        <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.cancelEditChecklistTask()">Cancel</button>
+                                    </div>
+                                ` : `
+                                    <div class="cb-task-card-top">
+                                        <input type="checkbox" class="cb-task-checkbox" ${t.completed ? 'checked' : ''} onchange="ComebackEngine.toggleChecklistTask('${dateStr}','${this.escapeJs(t.id)}')">
+                                        <div class="cb-task-card-info">
+                                            <div class="cb-task-card-title">${this.escapeHtml(t.title)}</div>
+                                            <div class="cb-task-card-badges">
+                                                <span class="track-chip gold">${this.escapeHtml(t.category)}</span>
+                                                <span class="track-chip">🕒 ${this.escapeHtml(t.scheduledTime)}</span>
+                                                <span class="track-chip">~${t.estimatedMinutes}m</span>
+                                                <span class="track-chip ${t.priority === 'HIGH' ? 'warn' : ''}">${t.priority}</span>
+                                                <span class="track-chip ${t.completed ? 'teal' : ''}">${t.completed ? 'Completed' : (t.rescheduledTo ? `Rescheduled → ${t.rescheduledTo}` : 'Pending')}</span>
+                                                ${(elapsed > 0 || isTimerOn) ? `<span id="cbTimerClock_${dateStr}_${t.id}" class="cb-timer-clock">${this.formatDuration(elapsed)}</span>` : ''}
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
+                                `}
+                                ${isRescheduling ? `
+                                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 4px 0;padding:8px;background:rgba(255,255,255,0.04);border-radius:8px;">
+                                        <label style="font-size:12px;color:var(--text-secondary);">Reschedule to:</label>
+                                        <input type="date" id="cbReschedDate_${t.id}" class="form-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${defaultTomorrow}">
+                                        <button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.confirmRescheduleChecklistTask('${dateStr}','${this.escapeJs(t.id)}')">Confirm Move</button>
+                                        <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.cancelRescheduleChecklistTask()">Cancel</button>
+                                    </div>
+                                ` : ''}
                                 <div class="cb-task-card-actions">
-                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.toggleChecklistTask('${dateStr}','${t.id}')">
+                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.toggleChecklistTask('${dateStr}','${this.escapeJs(t.id)}')">
                                         ${t.completed ? '↩ Mark Incomplete' : '✓ Mark Complete'}
                                     </button>
                                     ${!isTimerOn
-                                        ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.startChecklistTimer('${dateStr}','${t.id}')">▶ Start Timer</button>`
+                                        ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.startChecklistTimer('${dateStr}','${this.escapeJs(t.id)}')">▶ Start Timer</button>`
                                         : (st.activeTimer.isPaused
                                             ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>
-                                               <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishChecklistTimer('${dateStr}','${t.id}')">⏹ Finish Session</button>`
+                                               <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishChecklistTimer('${dateStr}','${this.escapeJs(t.id)}')">⏹ Finish</button>
+                                               <button type="button" class="action-btn-ghost danger cb-xs" onclick="ComebackEngine.cancelActiveTimer()">✕ Cancel</button>`
                                             : `<button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>
-                                               <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishChecklistTimer('${dateStr}','${t.id}')">⏹ Finish Session</button>`)
+                                               <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishChecklistTimer('${dateStr}','${this.escapeJs(t.id)}')">⏹ Finish</button>
+                                               <button type="button" class="action-btn-ghost danger cb-xs" onclick="ComebackEngine.cancelActiveTimer()">✕ Cancel</button>`)
                                     }
-                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.rescheduleChecklistTask('${dateStr}','${t.id}')">↪ Reschedule</button>
-                                    <input type="text" class="form-input" style="flex:1;min-width:160px;padding:4px 8px;font-size:11.5px;" placeholder="Add note..." value="${this.escapeHtml(t.notes || '')}" onchange="ComebackEngine.saveChecklistNote('${dateStr}','${t.id}',this.value)">
+                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.startEditChecklistTask('${this.escapeJs(t.id)}')">✎ Edit</button>
+                                    <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.openRescheduleChecklistTask('${this.escapeJs(t.id)}')">↪ Reschedule</button>
+                                    <button type="button" class="action-btn-ghost danger cb-xs" onclick="ComebackEngine.deleteChecklistTask('${dateStr}','${this.escapeJs(t.id)}')">🗑 Delete</button>
+                                    <input type="text" class="form-input" style="flex:1;min-width:140px;padding:4px 8px;font-size:11.5px;" placeholder="Add note..." value="${this.escapeHtml(t.notes || '')}" onchange="ComebackEngine.saveChecklistNote('${dateStr}','${this.escapeJs(t.id)}',this.value)">
                                 </div>
                             </div>
                         `;
@@ -1237,10 +1543,14 @@ const ComebackEngine = {
                                 ${b.isStudy ? `
                                     <div class="cb-block-controls">
                                         ${!isTimerOn
-                                            ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.startBlockTimer('${d}','${b.id}')">▶ Start</button>`
+                                            ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.startBlockTimer('${d}','${b.id}','${this.escapeJs(b.block)}')">▶ Start</button>`
                                             : (st.activeTimer.isPaused
-                                                ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>`
-                                                : `<button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>`)
+                                                ? `<button type="button" class="btn-primary cb-xs" onclick="ComebackEngine.resumeBlockTimer()">▶ Resume</button>
+                                                   <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishBlockTimer('${d}','${b.id}',${b.plannedMinutes || 60},'${this.escapeJs(b.block)}')">⏹ Save Session</button>
+                                                   <button type="button" class="action-btn-ghost danger cb-xs" onclick="ComebackEngine.cancelActiveTimer()">✕ Cancel</button>`
+                                                : `<button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.pauseBlockTimer()">⏸ Pause</button>
+                                                   <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.finishBlockTimer('${d}','${b.id}',${b.plannedMinutes || 60},'${this.escapeJs(b.block)}')">⏹ Save Session</button>
+                                                   <button type="button" class="action-btn-ghost danger cb-xs" onclick="ComebackEngine.cancelActiveTimer()">✕ Cancel</button>`)
                                         }
                                         <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.completeBlock('${d}','${b.id}',${b.plannedMinutes || 60},'${this.escapeJs(b.block)}')">✓ Complete</button>
                                         <button type="button" class="action-btn-ghost cb-xs" onclick="ComebackEngine.skipBlock('${d}','${b.id}')">⏭ Skip</button>
@@ -1475,6 +1785,26 @@ const ComebackEngine = {
         `;
     },
 
+    renderWebOnlyTab() {
+        const stages = (COMEBACK_WEB_STAGES || []).filter(s => s.category === 'web');
+        return this.renderStageRoadmapTab(stages, 'Web Development (JavaScript + React)', 'Phase 1: Dec 19 – Jan 16 · Chai aur Javascript → Chai aur React.');
+    },
+
+    renderBackendTab() {
+        const stages = (COMEBACK_WEB_STAGES || []).filter(s => s.category === 'backend');
+        return this.renderStageRoadmapTab(stages, 'Backend Development (FastAPI + REST + CRUD + PostgreSQL + Auth)', 'Phase 2: Jan 17 – Feb 6 · Production APIs, relational databases, and JWT authentication.');
+    },
+
+    renderDevopsTab() {
+        const stages = (COMEBACK_WEB_STAGES || []).filter(s => s.category === 'devops');
+        return `
+            ${this.renderStageRoadmapTab(stages, 'DevOps (Docker + Multi-Stage + CI/CD + Deployment)', 'Phase 2: Feb 7 – Feb 28 · Containerize and deploy React + FastAPI + PostgreSQL.')}
+            <div class="cb-impact-banner">
+                <b>Final Deliverable (Target: February 28, 2027):</b> One deployed project containing React frontend + FastAPI backend + PostgreSQL database + Docker + CI/CD pipeline.
+            </div>
+        `;
+    },
+
     renderWebTab() {
         return `
             ${this.renderStageRoadmapTab(COMEBACK_WEB_STAGES, 'Web, Backend & DevOps Roadmap (9 Stages)', 'Frontend: JavaScript + React · Backend: Python + FastAPI + PostgreSQL · DevOps: Docker + CI/CD. Finish by Feb 28.')}
@@ -1590,7 +1920,7 @@ const ComebackEngine = {
                 <div class="cb-section-head">
                     <h3>All 20 Master Resource Links (PDF Page 8)</h3>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                        ${cats.map(c => `<button type="button" class="cb-pill-btn ${this.resourceFilter === c ? 'active' : ''}" onclick="ComebackEngine.resourceFilter='${c}';ComebackEngine.render();">${c}</button>`).join('')}
+                        ${cats.map(c => `<button type="button" class="cb-pill-btn ${this.resourceFilter === c ? 'active' : ''}" onclick="ComebackEngine.resourceFilter='${this.escapeJs(c)}';ComebackEngine._saveUiState();ComebackEngine.render();">${c}</button>`).join('')}
                     </div>
                 </div>
                 <div class="cb-resources-grid">
@@ -1624,30 +1954,98 @@ const ComebackEngine = {
         const st = Store.getComebackState();
         const sessions = Array.isArray(st.sessions) ? st.sessions : [];
         const totalPlannedMin = sessions.reduce((s, x) => s + Number(x.plannedMinutes || 0), 0);
-        const totalActualMin = Math.round(sessions.reduce((s, x) => s + Number(x.actualSeconds || 0), 0) / 60);
+        const totalActualSec = sessions.reduce((s, x) => s + Number(x.actualSeconds || 0), 0);
+        const totalActualMin = Math.round(totalActualSec / 60);
+        const avgSessionMin = sessions.length > 0 ? Math.round(totalActualMin / sessions.length) : 0;
+        const wk = m.actStats || { currentStreak: 0, longestStreak: 0, totalActiveDays: 0, weeklyConsistencyPct: 0, weeklyActiveDays: 0, weeklyCompletedTasks: 0, weeklyPlannedTasks: 0, weeklyHours: 0, avgDailyMinutes: 0 };
+        const mo = (typeof ComebackActivity !== 'undefined' && ComebackActivity.getMonthlyStats)
+            ? ComebackActivity.getMonthlyStats(m.today)
+            : { monthPrefix: m.today.slice(0, 7), monthCompleted: 0, monthPlanned: 0, monthHours: 0, monthActiveDays: 0, monthDaysElapsed: 1, monthConsistencyPct: 0 };
 
         return `
             <div class="cb-kpi-grid">
-                <div class="cb-kpi-card"><small>Completed Sessions</small><strong>${sessions.length}</strong><span>Logged study blocks</span></div>
-                <div class="cb-kpi-card"><small>Planned vs Actual</small><strong>${totalActualMin}m / ${totalPlannedMin}m</strong><span>Paused time excluded</span></div>
-                <div class="cb-kpi-card"><small>Recovery Plans</small><strong>${(st.recoveryPlans || []).length}</strong><span>Accepted/Edited/Rejected</span></div>
-                <div class="cb-kpi-card"><small>System Design Days</small><strong>${Object.keys(st.sysDesignLogs || {}).length}</strong><span>Daily 45–60m logs</span></div>
+                <div class="cb-kpi-card highlight">
+                    <small>Roadmap Progress</small>
+                    <strong>${m.overallPct}%</strong>
+                    <span>${m.completedTopics} completed · ${m.pendingTopics} pending</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Daily Completion</small>
+                    <strong>${m.todayCompletionPct}%</strong>
+                    <span>${m.todayDoneBlocks} / ${m.todayStudyBlocksCount} tasks today</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Weekly Completion</small>
+                    <strong>${wk.weeklyConsistencyPct}%</strong>
+                    <span>${wk.weeklyCompletedTasks} / ${wk.weeklyPlannedTasks} tasks · ${wk.weeklyActiveDays}/7 days</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Monthly (${mo.monthPrefix})</small>
+                    <strong>${mo.monthCompleted} tasks</strong>
+                    <span>${mo.monthHours}h · ${mo.monthActiveDays}/${mo.monthDaysElapsed} active days (${mo.monthConsistencyPct}%)</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Total Study Hours</small>
+                    <strong>${m.totalHours}h</strong>
+                    <span>${wk.weeklyHours}h this week</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Average Study Duration</small>
+                    <strong>${avgSessionMin}m / session</strong>
+                    <span>${wk.avgDailyMinutes}m / day (7d avg)</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Streaks & Active Days</small>
+                    <strong>${wk.currentStreak}d current</strong>
+                    <span>Best ${wk.longestStreak}d · ${wk.totalActiveDays} active day(s)</span>
+                </div>
+                <div class="cb-kpi-card">
+                    <small>Planned vs Actual</small>
+                    <strong>${totalActualMin}m / ${totalPlannedMin}m</strong>
+                    <span>${sessions.length} session(s) · paused time excluded</span>
+                </div>
             </div>
 
             <div class="cb-section-card">
-                <div class="cb-section-head"><h3>Recent Study Block Sessions</h3></div>
+                <div class="cb-section-head">
+                    <h3>9-Pillar Progress Breakdown</h3>
+                    <span>Computed strictly from saved records</span>
+                </div>
+                <div class="cb-pillars-grid">
+                    ${m.pillars.map(p => `
+                        <div class="cb-pillar-card" onclick="${p.tab ? `ComebackEngine.switchTab('${p.tab}')` : `App.switchView('${p.view}')`}">
+                            <div class="cb-pillar-top">
+                                <span>${p.icon} ${p.name}</span>
+                                <b>${p.pct}%</b>
+                            </div>
+                            <div class="track-mini-progress"><div class="track-mini-fill" style="width:${p.pct}%"></div></div>
+                            <div class="cb-pillar-sub">
+                                <span>${p.completed} completed</span>
+                                <span>${Math.max(0, p.total - p.completed)} pending</span>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+
+            <div class="cb-section-card">
+                <div class="cb-section-head">
+                    <h3>Recent Study Block Sessions</h3>
+                    <span>${(st.recoveryPlans || []).length} recovery plan(s) · ${Object.keys(st.sysDesignLogs || {}).length} System Design day(s)</span>
+                </div>
                 ${sessions.length === 0 ? `<div class="yt-empty-state">No study blocks completed yet. Start a timer in the Daily Command Center to record authentic study analytics.</div>` : `
                     <div style="overflow-x:auto;">
                         <table class="internship-table">
-                            <thead><tr><th>Date</th><th>Block</th><th>Phase</th><th>Planned</th><th>Actual</th><th>Status</th></tr></thead>
+                            <thead><tr><th>Date</th><th>Block / Task</th><th>Phase</th><th>Planned</th><th>Actual</th><th>Paused</th><th>Status</th></tr></thead>
                             <tbody>
-                                ${sessions.slice(0, 20).map(s => `
+                                ${sessions.slice(0, 30).map(s => `
                                     <tr>
                                         <td>${s.dateKey}</td>
                                         <td>${this.escapeHtml(s.title)}</td>
                                         <td>${s.phaseId} (${s.dayType})</td>
                                         <td>${s.plannedMinutes}m</td>
                                         <td>${this.formatDuration(s.actualSeconds)}</td>
+                                        <td>${this.formatDuration(s.pausedSeconds || 0)}</td>
                                         <td><span class="track-chip teal">${s.status}</span></td>
                                     </tr>
                                 `).join('')}

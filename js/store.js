@@ -448,6 +448,24 @@ class StorageManager {
                                 sessions: req.result.data.gym?.sessions || [],
                                 activeSession: req.result.data.gym?.activeSession || null,
                                 measurements: req.result.data.gym?.measurements || []
+                            },
+                            comeback: {
+                                ...(this.memoryState.comeback || {}),
+                                ...(req.result.data.comeback || {}),
+                                topics: { ...(this.memoryState.comeback?.topics || {}), ...(req.result.data.comeback?.topics || {}) },
+                                resources: { ...(this.memoryState.comeback?.resources || {}), ...(req.result.data.comeback?.resources || {}) },
+                                checklist: { ...(this.memoryState.comeback?.checklist || {}), ...(req.result.data.comeback?.checklist || {}) },
+                                dailyBlocks: { ...(this.memoryState.comeback?.dailyBlocks || {}), ...(req.result.data.comeback?.dailyBlocks || {}) },
+                                sessions: Array.isArray(req.result.data.comeback?.sessions) ? req.result.data.comeback.sessions : (this.memoryState.comeback?.sessions || []),
+                                dayTypeOverrides: { ...(this.memoryState.comeback?.dayTypeOverrides || {}), ...(req.result.data.comeback?.dayTypeOverrides || {}) },
+                                scheduleOverrides: { ...(this.memoryState.comeback?.scheduleOverrides || {}), ...(req.result.data.comeback?.scheduleOverrides || {}) },
+                                recoveryPlans: Array.isArray(req.result.data.comeback?.recoveryPlans) ? req.result.data.comeback.recoveryPlans : (this.memoryState.comeback?.recoveryPlans || []),
+                                gatePyqs: { ...(this.memoryState.comeback?.gatePyqs || {}), ...(req.result.data.comeback?.gatePyqs || {}) },
+                                gateMocks: Array.isArray(req.result.data.comeback?.gateMocks) ? req.result.data.comeback.gateMocks : (this.memoryState.comeback?.gateMocks || []),
+                                sysDesignLogs: { ...(this.memoryState.comeback?.sysDesignLogs || {}), ...(req.result.data.comeback?.sysDesignLogs || {}) },
+                                placementTasks: Array.isArray(req.result.data.comeback?.placementTasks) ? req.result.data.comeback.placementTasks : (this.memoryState.comeback?.placementTasks || []),
+                                placementMocks: Array.isArray(req.result.data.comeback?.placementMocks) ? req.result.data.comeback.placementMocks : (this.memoryState.comeback?.placementMocks || []),
+                                jan10Config: { ...(this.memoryState.comeback?.jan10Config || {}), ...(req.result.data.comeback?.jan10Config || {}) }
                             }
                         };
                     }
@@ -4587,21 +4605,26 @@ class StorageManager {
     setComebackState(next, syncToCloud = true) {
         const updated = { ...(next || {}), updatedAt: new Date().toISOString() };
         this.memoryState.comeback = updated;
-        this.persist();
+        this.save();
         if (syncToCloud && typeof SyncEngine !== 'undefined' && SyncEngine.pushComebackState) {
             SyncEngine.pushComebackState(updated);
         }
     }
 
     logComebackSession(session) {
+        if (!session || !session.id) return;
         const st = this.getComebackState();
         st.sessions = Array.isArray(st.sessions) ? st.sessions : [];
-        const idx = st.sessions.findIndex(s => s.id === session.id);
-        if (idx >= 0) st.sessions[idx] = session;
-        else st.sessions.unshift(session);
+        const normalized = {
+            ...session,
+            updatedAt: session.updatedAt || new Date().toISOString()
+        };
+        const idx = st.sessions.findIndex(s => s.id === normalized.id);
+        if (idx >= 0) st.sessions[idx] = normalized;
+        else st.sessions.unshift(normalized);
         this.setComebackState(st, true);
         if (typeof SyncEngine !== 'undefined' && SyncEngine.pushComebackSession) {
-            SyncEngine.pushComebackSession(session);
+            SyncEngine.pushComebackSession(normalized);
         }
     }
 }

@@ -8,6 +8,36 @@
   status = 200
 
 [[redirects]]
+  from = "/api/security/status"
+  to = "/.netlify/functions/security-gate?action=status"
+  status = 200
+
+[[redirects]]
+  from = "/api/security/verify-pin"
+  to = "/.netlify/functions/security-gate?action=verify-pin"
+  status = 200
+
+[[redirects]]
+  from = "/api/security/verify-session"
+  to = "/.netlify/functions/security-gate?action=verify-session"
+  status = 200
+
+[[redirects]]
+  from = "/api/security/lock"
+  to = "/.netlify/functions/security-gate?action=lock"
+  status = 200
+
+[[redirects]]
+  from = "/api/security/devices"
+  to = "/.netlify/functions/security-gate?action=devices"
+  status = 200
+
+[[redirects]]
+  from = "/api/security/revoke-device"
+  to = "/.netlify/functions/security-gate?action=revoke-device"
+  status = 200
+
+[[redirects]]
   from = "/api/ai/test-connection"
   to = "/.netlify/functions/gemini?action=test-connection"
   status = 200

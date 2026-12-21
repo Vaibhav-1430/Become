@@ -128,27 +128,30 @@ const ComebackActivity = {
 
             const id = `chk_${d}_${b.id}`;
             const prev = savedById[id] || {};
+            if (prev.deleted) return; // Safely respect user-deleted generated task
             generated.push({
                 id,
                 blockId: b.id,
                 title: prev.title || title,
-                category,
-                scheduledTime: b.time,
-                estimatedMinutes: b.plannedMinutes || 60,
-                priority,
-                linkedTopicId: prev.linkedTopicId || linkedTopicId,
+                category: prev.category || category,
+                scheduledTime: prev.scheduledTime || b.time,
+                estimatedMinutes: prev.estimatedMinutes !== undefined ? Number(prev.estimatedMinutes) : (b.plannedMinutes || 60),
+                priority: prev.priority || priority,
+                linkedTopicId: prev.linkedTopicId !== undefined ? prev.linkedTopicId : linkedTopicId,
                 completed: !!prev.completed,
                 status: prev.completed ? 'COMPLETED' : (prev.status || 'PENDING'),
                 completedAt: prev.completedAt || null,
                 notes: prev.notes || '',
                 actualSeconds: Number(prev.actualSeconds || 0),
-                rescheduledTo: prev.rescheduledTo || null
+                pausedSeconds: Number(prev.pausedSeconds || 0),
+                rescheduledTo: prev.rescheduledTo || null,
+                isCustom: false
             });
         });
 
         // Include any custom/rescheduled items already saved for this date
         savedList.forEach(item => {
-            if (!generated.some(g => g.id === item.id)) {
+            if (item && !item.deleted && !generated.some(g => g.id === item.id)) {
                 generated.push(item);
             }
         });
@@ -157,13 +160,103 @@ const ComebackActivity = {
     },
 
     /**
-     * Save checklist state for a date and optionally sync linked roadmap topic.
+     * Save checklist state for a date.
      */
     saveChecklistForDate(dateStr, list) {
         const st = Store.getComebackState();
         st.checklist = st.checklist || {};
         st.checklist[dateStr] = list;
         Store.setComebackState(st);
+    },
+
+    addCustomChecklistTask(dateStr, taskData) {
+        const d = dateStr || DateUtils.todayIST();
+        const title = String(taskData?.title || '').trim();
+        if (!title) return null;
+        const st = Store.getComebackState();
+        st.checklist = st.checklist || {};
+        const current = Array.isArray(st.checklist[d]) ? [...st.checklist[d]] : [];
+        const newTask = {
+            id: `chk_custom_${d}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            blockId: null,
+            title,
+            category: taskData.category || 'Custom',
+            scheduledTime: taskData.scheduledTime || 'Flexible',
+            estimatedMinutes: Math.max(5, Number(taskData.estimatedMinutes) || 45),
+            priority: taskData.priority || 'MEDIUM',
+            linkedTopicId: taskData.linkedTopicId || null,
+            completed: false,
+            status: 'PENDING',
+            completedAt: null,
+            notes: '',
+            actualSeconds: 0,
+            pausedSeconds: 0,
+            rescheduledTo: null,
+            isCustom: true
+        };
+        current.push(newTask);
+        st.checklist[d] = current;
+        Store.setComebackState(st);
+        return newTask;
+    },
+
+    updateChecklistTask(dateStr, taskId, updates) {
+        const d = dateStr || DateUtils.todayIST();
+        const list = this.getChecklistForDate(d);
+        const task = list.find(t => t.id === taskId);
+        if (!task) return false;
+        if (updates.title !== undefined && String(updates.title).trim()) task.title = String(updates.title).trim();
+        if (updates.category !== undefined && String(updates.category).trim()) task.category = String(updates.category).trim();
+        if (updates.priority !== undefined) task.priority = updates.priority;
+        if (updates.estimatedMinutes !== undefined) task.estimatedMinutes = Math.max(5, Number(updates.estimatedMinutes) || task.estimatedMinutes);
+        if (updates.scheduledTime !== undefined) task.scheduledTime = String(updates.scheduledTime).trim() || task.scheduledTime;
+        this.saveChecklistForDate(d, list);
+        return true;
+    },
+
+    deleteChecklistTask(dateStr, taskId) {
+        const d = dateStr || DateUtils.todayIST();
+        const st = Store.getComebackState();
+        st.checklist = st.checklist || {};
+        const saved = Array.isArray(st.checklist[d]) ? [...st.checklist[d]] : [];
+        const isGenerated = /^chk_\d{4}-\d{2}-\d{2}_/.test(taskId) && !taskId.startsWith('chk_custom_');
+        if (isGenerated) {
+            const idx = saved.findIndex(t => t.id === taskId);
+            if (idx >= 0) saved[idx] = { ...saved[idx], deleted: true };
+            else saved.push({ id: taskId, deleted: true });
+        } else {
+            const idx = saved.findIndex(t => t.id === taskId);
+            if (idx >= 0) saved.splice(idx, 1);
+        }
+        // Cancel active timer if it was running on the deleted task
+        if (st.activeTimer && st.activeTimer.dateKey === d && st.activeTimer.blockId === taskId) {
+            st.activeTimer = null;
+        }
+        st.checklist[d] = saved;
+        Store.setComebackState(st);
+        return true;
+    },
+
+    /**
+     * Keep linked checklist task in sync when a roadmap topic is toggled from a roadmap tab.
+     */
+    syncLinkedTopicToChecklist(topicId, completed) {
+        const st = Store.getComebackState();
+        if (!st.checklist || typeof st.checklist !== 'object') return false;
+        let changed = false;
+        Object.keys(st.checklist).forEach(d => {
+            const items = st.checklist[d];
+            if (!Array.isArray(items)) return;
+            items.forEach(item => {
+                if (item && item.linkedTopicId === topicId && !!item.completed !== !!completed) {
+                    item.completed = !!completed;
+                    item.status = completed ? 'COMPLETED' : 'PENDING';
+                    item.completedAt = completed ? new Date().toISOString() : null;
+                    changed = true;
+                }
+            });
+        });
+        return changed;
     },
 
     toggleChecklistTask(dateStr, taskId) {
@@ -203,20 +296,24 @@ const ComebackActivity = {
         if (typeof showToast === 'function') showToast('Task note saved', 'success');
     },
 
-    rescheduleChecklistTask(dateStr, taskId) {
+    rescheduleChecklistTask(dateStr, taskId, targetDateStr = null) {
         const list = this.getChecklistForDate(dateStr);
         const task = list.find(t => t.id === taskId);
         if (!task) return;
 
-        const dt = DateUtils.parseDate(dateStr);
-        dt.setDate(dt.getDate() + 1);
-        const tomorrow = DateUtils.toDateStr(dt);
+        let targetDate = targetDateStr;
+        if (!targetDate) {
+            const dt = DateUtils.parseDate(dateStr);
+            dt.setDate(dt.getDate() + 1);
+            targetDate = DateUtils.toDateStr(dt);
+        }
+        if (targetDate === dateStr) return;
 
         const st = Store.getComebackState();
         st.scheduleOverrides = st.scheduleOverrides || {};
-        st.scheduleOverrides[tomorrow] = st.scheduleOverrides[tomorrow] || [];
-        if (!st.scheduleOverrides[tomorrow].some(x => x.id === `resched_${taskId}`)) {
-            st.scheduleOverrides[tomorrow].push({
+        st.scheduleOverrides[targetDate] = st.scheduleOverrides[targetDate] || [];
+        if (!st.scheduleOverrides[targetDate].some(x => x.id === `resched_${taskId}`)) {
+            st.scheduleOverrides[targetDate].push({
                 id: `resched_${taskId}`,
                 title: `[${task.category}] ${task.title}`,
                 originalDate: dateStr,
@@ -225,12 +322,12 @@ const ComebackActivity = {
                 completed: false
             });
         }
-        task.rescheduledTo = tomorrow;
+        task.rescheduledTo = targetDate;
         task.status = 'RESCHEDULED';
         st.checklist = st.checklist || {};
         st.checklist[dateStr] = list;
         Store.setComebackState(st);
-        if (typeof showToast === 'function') showToast(`Task scheduled into ${tomorrow} buffer (original roadmap unchanged)`, 'info');
+        if (typeof showToast === 'function') showToast(`Task scheduled into ${targetDate} buffer (original roadmap unchanged)`, 'info');
     },
 
     /**
@@ -263,8 +360,9 @@ const ComebackActivity = {
         Object.entries(st.checklist || {}).forEach(([d, items]) => {
             const day = ensureDay(d);
             if (!day || !Array.isArray(items)) return;
-            day.plannedCount = Math.max(day.plannedCount, items.length);
-            items.forEach(item => {
+            const visibleItems = items.filter(it => it && !it.deleted);
+            day.plannedCount = Math.max(day.plannedCount, visibleItems.length);
+            visibleItems.forEach(item => {
                 if (item.completed) {
                     const key = `chk:${item.id}`;
                     if (!day.completedIds.has(key)) {
@@ -273,6 +371,22 @@ const ComebackActivity = {
                         day.completedItems.push({ type: 'Checklist', title: item.title, category: item.category });
                     }
                     if (item.notes) day.notes.push(item.notes);
+                }
+            });
+        });
+
+        // 1b. Completed rescheduled / override tasks
+        Object.entries(st.scheduleOverrides || {}).forEach(([d, items]) => {
+            const day = ensureDay(d);
+            if (!day || !Array.isArray(items)) return;
+            items.forEach(ov => {
+                if (ov && ov.completed) {
+                    const key = `ov:${ov.id}`;
+                    if (!day.completedIds.has(key)) {
+                        day.completedIds.add(key);
+                        day.completedCount++;
+                        day.completedItems.push({ type: 'Rescheduled', title: ov.title, category: ov.priority || 'Recovery' });
+                    }
                 }
             });
         });
@@ -482,12 +596,45 @@ const ComebackActivity = {
         return cells;
     },
 
+    getMonthlyStats(todayStr = null) {
+        const today = todayStr || DateUtils.todayIST();
+        const actMap = this.getDailyActivityMap(today);
+        const monthPrefix = today.slice(0, 7); // YYYY-MM
+        let monthCompleted = 0;
+        let monthPlanned = 0;
+        let monthSeconds = 0;
+        let monthActiveDays = 0;
+
+        Object.entries(actMap).forEach(([d, act]) => {
+            if (d.startsWith(monthPrefix) && d <= today) {
+                monthCompleted += act.completedCount || 0;
+                monthPlanned += act.plannedCount || 0;
+                monthSeconds += act.studySeconds || 0;
+                if (act.completedCount > 0) monthActiveDays++;
+            }
+        });
+
+        const monthDaysElapsed = Math.max(1, parseInt(today.slice(8, 10), 10) || 1);
+        return {
+            monthPrefix,
+            monthCompleted,
+            monthPlanned,
+            monthHours: Math.round((monthSeconds / 3600) * 10) / 10,
+            monthActiveDays,
+            monthDaysElapsed,
+            monthConsistencyPct: Math.round((monthActiveDays / monthDaysElapsed) * 100)
+        };
+    },
+
     getDayDetail(dateStr) {
         const today = DateUtils.todayIST();
         if (!dateStr || dateStr > today) return null;
+        const st = Store.getComebackState();
         const actMap = this.getDailyActivityMap(today);
         const act = actMap[dateStr] || { completedCount: 0, plannedCount: 0, studySeconds: 0, completedItems: [], sessions: [], notes: [] };
-        const checklist = this.getChecklistForDate(dateStr);
+        const hasSavedChecklist = Array.isArray((st.checklist || {})[dateStr]);
+        const isAfterStart = typeof COMEBACK_META !== 'undefined' && dateStr >= COMEBACK_META.startDate;
+        const checklist = (hasSavedChecklist || isAfterStart) ? this.getChecklistForDate(dateStr) : [];
         const missed = checklist.filter(t => !t.completed);
 
         return {

@@ -604,6 +604,35 @@ const server = http.createServer(async (req, res) => {
     const pathname = (parsedUrl.pathname || '/').replace(/\/+$/, '') || '/';
 
     // ----------------------------------------------------
+    // FORGE Security Gate Endpoint (Delegates to Netlify Function for Parity)
+    // ----------------------------------------------------
+    if (pathname.startsWith('/api/security/')) {
+        loadEnv(true);
+        const action = pathname.slice('/api/security/'.length).trim();
+        let rawBody = '';
+        await new Promise((resolve) => {
+            req.on('data', chunk => { rawBody += chunk; });
+            req.on('end', resolve);
+        });
+        const securityGateFn = require('./netlify/functions/security-gate.js');
+        const queryStringParameters = { action };
+        parsedUrl.searchParams.forEach((v, k) => { queryStringParameters[k] = v; });
+        const fnRes = await securityGateFn.handler({
+            httpMethod: req.method,
+            headers: {
+                ...req.headers,
+                'x-forwarded-for': req.socket?.remoteAddress || '127.0.0.1'
+            },
+            queryStringParameters,
+            body: rawBody,
+            isBase64Encoded: false
+        });
+        res.writeHead(fnRes.statusCode || 200, fnRes.headers || { 'Content-Type': 'application/json' });
+        res.end(fnRes.body || '');
+        return;
+    }
+
+    // ----------------------------------------------------
     // Supabase Public Config Endpoint
     // ----------------------------------------------------
     if (pathname === '/api/auth/config' && req.method === 'GET') {

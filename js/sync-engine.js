@@ -773,16 +773,28 @@ const SyncEngine = {
         const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
         const isAuth = typeof SupabaseService !== 'undefined' && SupabaseService.isAuthenticated();
 
+        // Deduplicate queued COMEBACK_STATE snapshots so newer state is never overwritten by older queued state
+        const existingIdx = this.pendingQueue.findIndex(m => m.type === 'COMEBACK_STATE');
+        const queueOrUpdate = () => {
+            if (existingIdx >= 0) {
+                this.pendingQueue[existingIdx].payload = { state };
+                this.pendingQueue[existingIdx].timestamp = new Date().toISOString();
+                this.saveQueue();
+            } else {
+                this.queueMutation('COMEBACK_STATE', { state });
+            }
+        };
+
         if (isOnline && isAuth && this.pendingQueue.length === 0) {
             this.updateStatus('SYNCING');
             SupabaseService.saveComebackState(state).then(ok => {
                 if (ok) this.updateStatus('SYNCED');
-                else this.queueMutation('COMEBACK_STATE', { state });
+                else queueOrUpdate();
             }).catch(() => {
-                this.queueMutation('COMEBACK_STATE', { state });
+                queueOrUpdate();
             });
         } else {
-            this.queueMutation('COMEBACK_STATE', { state });
+            queueOrUpdate();
         }
     },
 
@@ -1191,12 +1203,83 @@ const SyncEngine = {
             });
         }
 
-        if (cloud.comebackState && cloud.comebackState.state_json) {
-            result.comeback = cloud.comebackState.state_json;
+        // 10. COMEBACK Command Center (Timestamp-based reconciliation — never silently overwrite newer local edits)
+        const localCb = (local && local.comeback && typeof local.comeback === 'object') ? local.comeback : {};
+        const cloudCbRaw = (cloud.comebackState && cloud.comebackState.state_json && typeof cloud.comebackState.state_json === 'object')
+            ? cloud.comebackState.state_json
+            : null;
+        const defaultCb = {
+            topics: {}, resources: {}, checklist: {}, dailyBlocks: {}, sessions: [], activeTimer: null,
+            dayTypeOverrides: {}, scheduleOverrides: {}, recoveryPlans: [],
+            gatePyqs: {}, gateMocks: [], sysDesignLogs: {},
+            placementTasks: [], placementMocks: [],
+            jan10Config: { configured: false, gymTime: '06:00', collegeStart: '09:00', collegeEnd: '16:00', dismissedNotice: false },
+            updatedAt: null
+        };
+
+        if (cloudCbRaw) {
+            const localTs = localCb.updatedAt ? new Date(localCb.updatedAt).getTime() : 0;
+            const cloudTsRaw = cloudCbRaw.updatedAt || cloud.comebackState.client_updated_at || cloud.comebackState.updated_at;
+            const cloudTs = cloudTsRaw ? new Date(cloudTsRaw).getTime() : 0;
+            const hasPendingLocal = this.pendingQueue.some(m => m.type === 'COMEBACK_STATE');
+
+            // Prefer newer side; if pending offline COMEBACK_STATE exists, protect local edits
+            if (hasPendingLocal || localTs > cloudTs) {
+                result.comeback = {
+                    ...defaultCb,
+                    ...cloudCbRaw,
+                    ...localCb,
+                    topics: { ...(cloudCbRaw.topics || {}), ...(localCb.topics || {}) },
+                    resources: { ...(cloudCbRaw.resources || {}), ...(localCb.resources || {}) },
+                    checklist: { ...(cloudCbRaw.checklist || {}), ...(localCb.checklist || {}) },
+                    dailyBlocks: { ...(cloudCbRaw.dailyBlocks || {}), ...(localCb.dailyBlocks || {}) },
+                    dayTypeOverrides: { ...(cloudCbRaw.dayTypeOverrides || {}), ...(localCb.dayTypeOverrides || {}) },
+                    scheduleOverrides: { ...(cloudCbRaw.scheduleOverrides || {}), ...(localCb.scheduleOverrides || {}) },
+                    gatePyqs: { ...(cloudCbRaw.gatePyqs || {}), ...(localCb.gatePyqs || {}) },
+                    sysDesignLogs: { ...(cloudCbRaw.sysDesignLogs || {}), ...(localCb.sysDesignLogs || {}) },
+                    jan10Config: { ...defaultCb.jan10Config, ...(cloudCbRaw.jan10Config || {}), ...(localCb.jan10Config || {}) }
+                };
+            } else {
+                result.comeback = {
+                    ...defaultCb,
+                    ...localCb,
+                    ...cloudCbRaw,
+                    topics: { ...(localCb.topics || {}), ...(cloudCbRaw.topics || {}) },
+                    resources: { ...(localCb.resources || {}), ...(cloudCbRaw.resources || {}) },
+                    checklist: { ...(localCb.checklist || {}), ...(cloudCbRaw.checklist || {}) },
+                    dailyBlocks: { ...(localCb.dailyBlocks || {}), ...(cloudCbRaw.dailyBlocks || {}) },
+                    dayTypeOverrides: { ...(localCb.dayTypeOverrides || {}), ...(cloudCbRaw.dayTypeOverrides || {}) },
+                    scheduleOverrides: { ...(localCb.scheduleOverrides || {}), ...(cloudCbRaw.scheduleOverrides || {}) },
+                    gatePyqs: { ...(localCb.gatePyqs || {}), ...(cloudCbRaw.gatePyqs || {}) },
+                    sysDesignLogs: { ...(localCb.sysDesignLogs || {}), ...(cloudCbRaw.sysDesignLogs || {}) },
+                    jan10Config: { ...defaultCb.jan10Config, ...(localCb.jan10Config || {}), ...(cloudCbRaw.jan10Config || {}) }
+                };
+            }
+        } else {
+            result.comeback = {
+                ...defaultCb,
+                ...localCb,
+                jan10Config: { ...defaultCb.jan10Config, ...(localCb.jan10Config || {}) }
+            };
         }
-        if (cloud.comebackSessions && Array.isArray(cloud.comebackSessions) && cloud.comebackSessions.length > 0) {
-            result.comeback = result.comeback || {};
-            result.comeback.sessions = cloud.comebackSessions.map(s => ({
+
+        // Merge COMEBACK study sessions by ID (prevent duplicates and preserve newer records)
+        const sessionById = new Map();
+        const mergeSession = (sess) => {
+            if (!sess || !sess.id) return;
+            const prev = sessionById.get(sess.id);
+            if (!prev) {
+                sessionById.set(sess.id, sess);
+                return;
+            }
+            const prevTs = new Date(prev.updatedAt || prev.completedAt || prev.startedAt || 0).getTime();
+            const nextTs = new Date(sess.updatedAt || sess.completedAt || sess.startedAt || 0).getTime();
+            if (nextTs >= prevTs) sessionById.set(sess.id, sess);
+        };
+        (Array.isArray(localCb.sessions) ? localCb.sessions : []).forEach(mergeSession);
+        (Array.isArray(cloudCbRaw?.sessions) ? cloudCbRaw.sessions : []).forEach(mergeSession);
+        if (Array.isArray(cloud.comebackSessions)) {
+            cloud.comebackSessions.forEach(s => mergeSession({
                 id: s.id,
                 dateKey: s.date_key,
                 blockId: s.block_id,
@@ -1210,9 +1293,12 @@ const SyncEngine = {
                 notes: s.notes || '',
                 tasks: Array.isArray(s.tasks_json) ? s.tasks_json : [],
                 startedAt: s.started_at,
-                completedAt: s.completed_at
+                completedAt: s.completed_at,
+                updatedAt: s.updated_at || s.completed_at || s.started_at
             }));
         }
+        result.comeback.sessions = Array.from(sessionById.values())
+            .sort((a, b) => String(b.dateKey || '').localeCompare(String(a.dateKey || '')));
 
         return result;
     },

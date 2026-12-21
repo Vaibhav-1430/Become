@@ -219,6 +219,11 @@ const App = {
         this.setupActionListeners();
         this.checkPlacementState();
 
+        // Enforce Global Device Fingerprint + PIN Security Gate BEFORE revealing private content
+        if (typeof ForgeSecurityGate !== 'undefined') {
+            await ForgeSecurityGate.initGlobalGate();
+        }
+
         // Enforce Authentication Wall & Session Check
         if (typeof SupabaseService !== 'undefined' && SupabaseService.isAuthenticated()) {
             if (typeof AuthController !== 'undefined') {
@@ -231,6 +236,20 @@ const App = {
                 AuthController.renderProfileCard(null);
             }
         }
+
+        // Handle direct URL route navigation (e.g. #comeback or ?view=comeback) through security gate
+        const urlParams = new URLSearchParams(window.location.search || '');
+        const requestedView = (urlParams.get('view') || (window.location.hash || '').replace(/^#/, '')).trim().toLowerCase();
+        if (requestedView && requestedView !== 'today') {
+            this.switchView(requestedView);
+        }
+
+        window.addEventListener('hashchange', () => {
+            const hashView = (window.location.hash || '').replace(/^#/, '').trim().toLowerCase();
+            if (hashView) {
+                this.switchView(hashView);
+            }
+        });
 
         this.renderAll();
     },
@@ -398,6 +417,27 @@ const App = {
     },
 
     switchView(viewName, force = false) {
+        // Additional server-verified security gate for COMEBACK (never bypassed by JS or direct URL)
+        if (viewName === 'comeback' && typeof ForgeSecurityGate !== 'undefined') {
+            if (!ForgeSecurityGate.isComebackUnlocked) {
+                ForgeSecurityGate.ensureComebackAccess().then((allowed) => {
+                    if (allowed) {
+                        this._activateView(viewName, force);
+                    }
+                });
+                return;
+            }
+            // Still re-verify against server asynchronously so expired/revoked sessions lock immediately
+            ForgeSecurityGate.checkServerStatus('comeback').then((valid) => {
+                if (!valid) {
+                    ForgeSecurityGate.setVisualLocked(true, 'comeback');
+                }
+            });
+        }
+        this._activateView(viewName, force);
+    },
+
+    _activateView(viewName, force = false) {
         this.activeView = viewName;
 
         if (this.isMobileDrawerOpen()) {
@@ -447,6 +487,15 @@ const App = {
     renderViewContent(viewName) {
         if (viewName === 'today') this.renderDashboard();
         else if (viewName === 'comeback') {
+            if (typeof ForgeSecurityGate !== 'undefined' && !ForgeSecurityGate.isComebackUnlocked) {
+                ForgeSecurityGate.ensureComebackAccess().then((allowed) => {
+                    if (allowed && typeof ComebackEngine !== 'undefined') {
+                        ComebackEngine.init();
+                        ComebackEngine.render();
+                    }
+                });
+                return;
+            }
             if (typeof ComebackEngine !== 'undefined') {
                 ComebackEngine.init();
                 ComebackEngine.render();
