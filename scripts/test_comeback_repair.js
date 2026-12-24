@@ -85,6 +85,7 @@ function createSandbox(initialStorage = {}, initialNowMs = new Date('2026-12-22T
     loadIntoSandbox(sandbox, 'js/store.js');
     loadIntoSandbox(sandbox, 'js/comeback-recovery.js');
     loadIntoSandbox(sandbox, 'js/comeback-activity.js');
+    loadIntoSandbox(sandbox, 'js/comeback-intelligence.js');
     loadIntoSandbox(sandbox, 'js/comeback.js');
     loadIntoSandbox(sandbox, 'js/sync-engine.js');
 
@@ -131,10 +132,10 @@ const { api, sandbox } = env;
 api.Store.isReady = true;
 api.ComebackEngine.init();
 
-// TEST 1: Navigation across all 13 tabs + persistence across refresh
-test('T1: All 13 COMEBACK tabs render cleanly with zero blank screens', () => {
-    const expectedTabs = ['overview', 'daily', 'roadmap', 'gate', 'placement', 'java', 'web', 'backend', 'devops', 'sysdesign', 'aiml', 'resources', 'analytics'];
-    assert.strictEqual(api.ComebackEngine.TABS.length, 13, `Expected 13 tabs, got ${api.ComebackEngine.TABS.length}`);
+// TEST 1: Navigation across all 15 tabs (13 original + planner + history) + tab persistence across refresh
+test('T1: All 15 COMEBACK tabs render cleanly with zero blank screens', () => {
+    const expectedTabs = ['overview', 'daily', 'planner', 'history', 'roadmap', 'gate', 'placement', 'java', 'web', 'backend', 'devops', 'sysdesign', 'aiml', 'resources', 'analytics'];
+    assert.strictEqual(api.ComebackEngine.TABS.length, 15, `Expected 15 tabs, got ${api.ComebackEngine.TABS.length}`);
     expectedTabs.forEach(tabId => {
         api.ComebackEngine.switchTab(tabId);
         const html = sandbox.__getEl('view-comeback').innerHTML;
@@ -143,14 +144,14 @@ test('T1: All 13 COMEBACK tabs render cleanly with zero blank screens', () => {
     });
 });
 
-test('T1b: Active tab and date persist across simulated browser refresh', () => {
+test('T1b: Active tab persists across refresh while main dashboard auto-opens on actual today', () => {
     api.ComebackEngine.switchTab('devops');
     api.ComebackEngine.setDate('2026-12-23');
     const savedStorage = { ...sandbox.__getStorage() };
     const env2 = createSandbox(savedStorage);
     env2.api.ComebackEngine.init();
     assert.strictEqual(env2.api.ComebackEngine.activeTab, 'devops', 'activeTab should persist across refresh');
-    assert.strictEqual(env2.api.ComebackEngine.getDate(), '2026-12-23', 'selectedDate should persist across refresh');
+    assert.strictEqual(env2.api.ComebackEngine.getDate(), '2026-12-22', 'Main dashboard must always auto-open on actual local today');
 });
 
 // TEST 2 & 3: Daily Command Center — Complete task -> Refresh -> Uncheck reverses

@@ -11,12 +11,15 @@ const ComebackActivity = {
      */
     toLocalDateKey(isoOrDate) {
         if (!isoOrDate) return '';
+        if (typeof ComebackClock !== 'undefined' && typeof ComebackClock.toLocalDateKey === 'function') {
+            return ComebackClock.toLocalDateKey(isoOrDate);
+        }
         const s = String(isoOrDate).trim();
         if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
         try {
             const dt = new Date(s);
             if (isNaN(dt.getTime())) return '';
-            return dt.toLocaleDateString('en-CA', { timeZone: APP_CONFIG.TIMEZONE || 'Asia/Kolkata' });
+            return dt.toLocaleDateString('en-CA', { timeZone: (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.TIMEZONE) || 'Asia/Kolkata' });
         } catch {
             return '';
         }
@@ -145,6 +148,7 @@ const ComebackActivity = {
                 actualSeconds: Number(prev.actualSeconds || 0),
                 pausedSeconds: Number(prev.pausedSeconds || 0),
                 rescheduledTo: prev.rescheduledTo || null,
+                locked: Boolean(prev.locked),
                 isCustom: false
             });
         });
@@ -210,8 +214,25 @@ const ComebackActivity = {
         if (updates.priority !== undefined) task.priority = updates.priority;
         if (updates.estimatedMinutes !== undefined) task.estimatedMinutes = Math.max(5, Number(updates.estimatedMinutes) || task.estimatedMinutes);
         if (updates.scheduledTime !== undefined) task.scheduledTime = String(updates.scheduledTime).trim() || task.scheduledTime;
+        if (updates.locked !== undefined) task.locked = Boolean(updates.locked);
         this.saveChecklistForDate(d, list);
         return true;
+    },
+
+    setChecklistPriority(dateStr, taskId, priority) {
+        const valid = ['HIGH', 'MEDIUM', 'LOW'];
+        const normalized = valid.includes(String(priority || '').toUpperCase()) ? String(priority).toUpperCase() : 'MEDIUM';
+        return this.updateChecklistTask(dateStr, taskId, { priority: normalized });
+    },
+
+    toggleChecklistLock(dateStr, taskId) {
+        const d = dateStr || (typeof ComebackClock !== 'undefined' ? ComebackClock.todayLocal() : DateUtils.todayIST());
+        const list = this.getChecklistForDate(d);
+        const task = list.find(t => t.id === taskId);
+        if (!task) return null;
+        task.locked = !task.locked;
+        this.saveChecklistForDate(d, list);
+        return task.locked;
     },
 
     deleteChecklistTask(dateStr, taskId) {
